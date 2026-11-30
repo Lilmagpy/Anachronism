@@ -31,6 +31,7 @@ const MAX_FLY := 150.0
 const ZOOM_STEP := 0.82
 const FOV_CITY := 45.0
 const FOV_STREET := 70.0
+const CITY_LIMIT := 3000.0          ## G1 city: the city view's point never strays further from the Forum
 const TILT_MIN := -0.5              ## the player's tilt of the city view (radians), up to the horizon ...
 const TILT_MAX := 0.4               ## ... and down towards the ground
 
@@ -58,6 +59,7 @@ var _glide_left := 0.0
 var _glide_total := 1.0
 var _glide_from := Transform3D()
 var _glide_fov := FOV_CITY
+var _glide_arc := 0.0                ## G1 city: a long flight rises this much at its middle
 var _fov_goal := FOV_CITY
 
 
@@ -106,6 +108,7 @@ func _pose() -> Transform3D:
 
 func _glide(seconds: float, to_fov: float) -> void:
 	_glide_from = camera.global_transform
+	_glide_arc = 0.0
 	_glide_fov = camera.fov
 	_fov_goal = to_fov
 	_glide_total = maxf(seconds, 0.01)
@@ -176,12 +179,22 @@ func _set_inside(xform: Transform3D) -> void:
 ## Glide from wherever the camera is to the orbit over `at`.
 func go_city(at: Vector3, new_dist := 300.0, seconds := 1.4) -> void:
 	_glide(seconds, FOV_CITY)
+	var way := Vector2(at.x - camera.global_position.x, at.z - camera.global_position.z).length()
+	_glide_arc = clampf((way - 600.0) * 0.18, 0.0, 600.0)   # G1 city
 	mode = Mode.CITY
 	target = Vector3(at.x, _ground(at.x, at.z), at.z)
 	dist = clampf(new_dist, MIN_ORBIT, MAX_ORBIT)
 	dist_goal = dist
 	tilt = 0.0
 	mode_changed.emit(mode)
+
+
+## G1 city: turn the view to face north (the compass), smoothly.
+func face_north() -> void:
+	if mode == Mode.INSIDE:
+		return
+	var to := yaw - wrapf(yaw, -PI, PI)
+	create_tween().tween_property(self, "yaw", to, 0.7).set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
 
 
 ## Glide down to the street at `at` (x, z used), facing `new_yaw` (default: the current view).
@@ -292,8 +305,8 @@ func _wheel(direction: float) -> void:
 
 func _clamp_target() -> void:
 	var flat := Vector2(target.x, target.z)
-	if flat.length() > UrbsGeo.RADIUS_M:
-		flat = flat.normalized() * UrbsGeo.RADIUS_M
+	if flat.length() > CITY_LIMIT:   # G1 city: the city stays in the picture
+		flat = flat.normalized() * CITY_LIMIT
 		target.x = flat.x
 		target.z = flat.y
 	target.y = _ground(target.x, target.z)
@@ -339,7 +352,9 @@ func _process(delta: float) -> void:
 		_glide_left = maxf(_glide_left - delta, 0.0)
 		var t := 1.0 - _glide_left / _glide_total
 		var e := t * t * (3.0 - 2.0 * t)   # smoothstep: eased at both ends
-		camera.global_transform = _glide_from.interpolate_with(_pose(), e)
+		var xf := _glide_from.interpolate_with(_pose(), e)
+		xf.origin.y += _glide_arc * sin(PI * e)   # G1 city: up and over on a long way
+		camera.global_transform = xf
 		camera.fov = lerpf(_glide_fov, _fov_goal, e)
 		if _glide_left <= 0.0:
 			glide_finished.emit()

@@ -27,7 +27,7 @@ signal place_chosen(id: String)                              # F2 play: a row of
 signal idea_sent(text: String, context: String)              # F2 play: the idea box of a place
 
 const HINTS := {
-	UrbsCamera.Mode.CITY: "Scroll to zoom in · drag to move · right-drag to turn · click a building · L: Rome this year · Enter: end the year",
+	UrbsCamera.Mode.CITY: "Scroll to zoom in · drag to move · right-drag to turn · click a marker or a building · [ ]: next place · L: Rome this year · Enter: end the year",   # G1 city: the markers and [ ]
 	UrbsCamera.Mode.STREET: "WASD to walk · shift to run · right-drag to look · scroll to rise or sink · Esc to rise out",
 	UrbsCamera.Mode.INSIDE: "WASD to walk · right-drag to look · 1-9 then Enter: act here · Esc to go back out",
 }
@@ -251,6 +251,7 @@ func _fit_card(scroll_to: int) -> void:
 	if not is_instance_valid(_card_body):
 		return
 	var room := _root.get_viewport_rect().size.y - 70.0 - 66.0 - 36.0
+	room -= 190.0   # --- G1 city: the mini-map and its place buttons stand under the card (urbs_nav.gd)
 	_card_scroll.custom_minimum_size = Vector2(CARD_W + 14.0, minf(_card_body.get_combined_minimum_size().y + 4.0, room))
 	_card.reset_size()
 	_card_scroll.scroll_vertical = scroll_to

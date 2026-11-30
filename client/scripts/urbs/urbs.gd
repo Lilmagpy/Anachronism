@@ -102,6 +102,12 @@ var _idea_place := ""
 var _acting := false
 var _fixture_pick: Array = []    ## --moments-pick=i,j: which of the fixture's events --moments plays
 # --- F2 play (end) ---------------------------------------------------------------------------
+# --- G1 city (begin): markers, fly-to, the mini-map and compass (urbs_nav.gd) -----------------
+signal arrived(monument_id: String)   ## the camera reached a place it flew to (focus, a marker, a list row) or the player clicked it
+var nav := UrbsNav.new()
+var _fly_serial := 0
+var _test_campaign: Variant = null    ## --city-objectives: client/data/fixtures/campaign_city.json's campaign
+# --- G1 city (end) ---------------------------------------------------------------------------
 
 
 func _ready() -> void:
@@ -143,6 +149,15 @@ func _ready() -> void:
 	hud.place_chosen.connect(fly_to_place)
 	hud.idea_sent.connect(_on_idea)
 	# --- F2 play (end)
+	# --- G1 city (begin)
+	nav.urbs = self
+	add_child(nav)
+	nav.place_clicked.connect(fly_to_place)
+	nav.ground_clicked.connect(func(p: Vector3) -> void:
+		if not moments.busy and interior == null:
+			cam.go_city(p, clampf(cam.dist_goal, 300.0, 1400.0), 1.5))
+	nav.north_clicked.connect(cam.face_north)
+	# --- G1 city (end)
 	close()
 	_ready_done = true
 
@@ -168,6 +183,9 @@ func open(new_year: int, at := Vector3.ZERO, flags := {}, new_events: Array = []
 		moments.speed = maxf(0.1, float(flags["moment-speed"]))
 	if flags.has("moments-pick"):
 		_fixture_pick = Array(str(flags["moments-pick"]).split(",")).map(func(i): return int(i))
+	if flags.has("city-objectives"):   # G1 city: test objectives for the markers and beacons (renders)
+		var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://data/fixtures/campaign_city.json"))
+		_test_campaign = parsed.get("campaign") if parsed is Dictionary else null
 	_refresh_play()
 	# --- F2 play (end)
 	life.set_events(events)
@@ -209,6 +227,7 @@ func open(new_year: int, at := Vector3.ZERO, flags := {}, new_events: Array = []
 
 func close() -> void:
 	active = false
+	nav.set_shown(false)   # G1 city
 	_stop_spectacle()
 	if interior != null:
 		_leave_interior_now()
@@ -319,6 +338,7 @@ func _process(_delta: float) -> void:
 		return
 	var orbit := cam.mode == UrbsCamera.Mode.CITY
 	chunks.focus_on(cam.focus(), orbit)
+	nav.set_shown(hud.visible and not hud.watching() and interior == null and not moments.busy)   # G1 city
 	atmosphere.update(orbit, cam.dist, interior != null)   # U8 render: cascades, haze, SSAO by mode
 
 
@@ -396,6 +416,8 @@ func _on_click(screen: Vector2) -> void:
 		return
 	selected = id
 	_show_card(id)   # F2 play: with the place's actions
+	nav.set_cursor(id)   # G1 city: clicking the building is going there too
+	arrived.emit(id)
 
 
 # --- going in and out -----------------------------------------------------------------------
@@ -534,6 +556,7 @@ func _refresh_play() -> void:
 	if _built_year == 999999:
 		return
 	hud.set_todo(places.todo(monuments.ids()))
+	_refresh_nav()   # G1 city
 	var span := maxi(1, int(play_view.get("years_per_turn", 1)))
 	hud.set_end_year(end_year_hook.is_valid(), span)
 	hud.set_end_year_text(_end_year_words(span))
@@ -603,8 +626,17 @@ func fly_to_place(id: String) -> void:
 		await leave_monument()
 	var b := monuments.bounds(id)
 	selected = id
-	cam.go_city(b.get_center(), clampf(maxf(b.size.x, b.size.z) * 2.4, 160.0, 600.0), 1.6)
+	# --- G1 city (begin): a longer flight for a longer way, then `arrived`
+	nav.set_cursor(id)
+	var way := Vector2(b.get_center().x - cam.target.x, b.get_center().z - cam.target.z).length() if cam.mode == UrbsCamera.Mode.CITY else 400.0
+	cam.go_city(b.get_center(), clampf(maxf(b.size.x, b.size.z) * 2.4, 160.0, 600.0), clampf(1.3 + way / 2500.0, 1.4, 2.6))
 	_show_card(id)
+	_fly_serial += 1
+	var serial := _fly_serial
+	await cam.glide_finished
+	if serial == _fly_serial and selected == id:
+		arrived.emit(id)
+	# --- G1 city (end)
 
 
 ## A place's action pressed on the card or the panel: send it, show the result, refresh, and
@@ -788,3 +820,28 @@ func act_by_id(place_id: String, id: String) -> void:
 			return
 	push_warning("Urbs: no action %s at %s" % [id, place_id])
 # --- F2 play (end) ---------------------------------------------------------------------------
+
+
+# --- G1 city (begin): going to a place --------------------------------------------------------
+
+## Fly the camera to the place `where` names ({"kind": "place", "monument_id": <id>}, the shape
+## of a campaign objective's `where`), framing its building, and open its card; `arrived(id)`
+## is emitted when the camera gets there. False (and nothing happens) when it is not a place
+## standing in this year's city (a province is the map's business).
+func focus(where: Dictionary) -> bool:
+	if str(where.get("kind", "")) != "place":
+		return false
+	var id := str(where.get("monument_id", ""))
+	if not monuments.ids().has(id) or moments.busy:
+		return false
+	fly_to_place(id)
+	return true
+
+
+## The markers, beacons and mini-map after the view or the year changed.
+func _refresh_nav() -> void:
+	var camp: Variant = play_view.get("campaign")
+	if not (camp is Dictionary) and _test_campaign is Dictionary:
+		camp = _test_campaign
+	nav.set_places(places.todo(monuments.ids()), camp, monuments.ids(), year)
+# --- G1 city (end) ---------------------------------------------------------------------------

@@ -1,0 +1,15 @@
+{
+  "_about": "G1 city: test objectives for the city's markers, beacons and edge arrows (urbs.gd --city-objectives). The shape of view['campaign'] (docs/plans/briefs/g1_purpose.md); not game data.",
+  "campaign": {
+    "mode": "campaign",
+    "current": "t_curia",
+    "objectives": [
+      {"id": "t_curia", "kind": "tutorial", "state": "open", "text": "Go to the Senate house",
+       "how": "Press Go there, or click the Curia in Rome.", "where": {"kind": "place", "monument_id": "curia_hostilia"}},
+      {"id": "t_jupiter", "kind": "bonus", "state": "open", "text": "Vow a temple for victory",
+       "how": "At the temple of Jupiter on the Capitol.", "where": {"kind": "place", "monument_id": "aedes_iovis_capitolini"}},
+      {"id": "t_province", "kind": "main", "state": "open", "text": "Hold Latium",
+       "how": "On the map.", "where": {"kind": "province", "province_id": "it_latium"}}
+    ]
+  }
+}
