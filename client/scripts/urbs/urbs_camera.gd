@@ -177,10 +177,10 @@ func _set_inside(xform: Transform3D) -> void:
 
 
 ## Glide from wherever the camera is to the orbit over `at`.
-func go_city(at: Vector3, new_dist := 300.0, seconds := 1.4) -> void:
+func go_city(at: Vector3, new_dist := 300.0, seconds := 1.4, arc := -1.0) -> void:
 	_glide(seconds, FOV_CITY)
 	var way := Vector2(at.x - camera.global_position.x, at.z - camera.global_position.z).length()
-	_glide_arc = clampf((way - 600.0) * 0.18, 0.0, 600.0)   # G1 city
+	_glide_arc = clampf((way - 600.0) * 0.18, 0.0, 600.0) if arc < 0.0 else arc   # G1 city: up and over a long way
 	mode = Mode.CITY
 	target = Vector3(at.x, _ground(at.x, at.z), at.z)
 	dist = clampf(new_dist, MIN_ORBIT, MAX_ORBIT)

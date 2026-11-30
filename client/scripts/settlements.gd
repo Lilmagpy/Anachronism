@@ -235,6 +235,8 @@ func build(parent: Node3D) -> void:
 				t0 = Time.get_ticks_usec()
 				dressing.decorate("camp" if style == "steppe" else "city", int(site.get("tier", 0)), index)
 				_tm["dress"] = _tm.get("dress", 0) + Time.get_ticks_usec() - t0
+				if _is_rome(site):   # G1 city: Rome reads as Rome (its circus by the city)
+					_rome_circus(site, index)
 				continue
 			var t1 := Time.get_ticks_usec()
 			rural.countryside(site, population, cells, index)
@@ -829,3 +831,49 @@ static func smoke_at(at: Vector3, colour: Color) -> CPUParticles3D:
 	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	return smoke
 
+
+# --- G1 city (begin): Rome on the map reads as the Rome you walk into ---------------------------
+
+const ROME_LATLON := Vector2(41.8925, 12.4853)
+
+
+## True for the site whose chief city is Rome (its centre is the Forum's place on the map).
+func _is_rome(site: Dictionary) -> bool:
+	return not site["sea"] and (site["pixel"] as Vector2).distance_to(earth.pixel_of(ROME_LATLON.x, ROME_LATLON.y)) < 2.0
+
+
+## The Circus Maximus beside the city on the map: the long sand track inside its stands, the
+## spina and its obelisk, turned as the real one lies (west-north-west), on the first free dry
+## ground round the city: the one sight of the walk-in city the map's town can show at its size.
+func _rome_circus(site: Dictionary, index: int) -> void:
+	var centre: Vector2 = site["pixel"]
+	var length := 2.6
+	var width := 0.75
+	var turn := 0.45
+	var spot := Vector2.INF
+	for r in range(3, 14):
+		for k in 16:
+			var a := k * TAU / 16.0 + 0.9   # south-east of the centre first, where the real one lies
+			var p := centre + Vector2(cos(a), sin(a)) * float(r)
+			if _free(p, length * 0.6) and _dry(p, length * 0.6):
+				spot = p
+				break
+		if spot != Vector2.INF:
+			break
+	if spot == Vector2.INF:
+		return
+	_claim(spot, length * 0.6)
+	var box: Vector3 = (_parts["terrace"]["mesh"] as BoxMesh).size
+	var sand := Color(0.86, 0.74, 0.52)
+	var stone := Color(0.92, 0.88, 0.78)
+	var place := func(dx: float, dz: float, lift: float, size: Vector3, colour: Color, owned := 0.0) -> void:
+		_add("terrace", spot + Vector2(dx, dz).rotated(-turn), lift, turn, Vector3(size.x / box.x, size.y / box.y, size.z / box.z), colour, index, owned)
+	place.call(0.0, 0.0, 0.0, Vector3(length, 0.03, width), sand)                     # the track
+	for side in [-1.0, 1.0]:                                                           # the stands along it
+		place.call(0.0, side * (width * 0.5 - 0.07), 0.0, Vector3(length, 0.16, 0.14), stone)
+		place.call(0.0, side * (width * 0.5 - 0.02), 0.16, Vector3(length, 0.04, 0.07), Color(0.80, 0.42, 0.28), 0.25)
+	place.call(length * 0.5 - 0.06, 0.0, 0.0, Vector3(0.12, 0.22, width), stone)      # the starting gates
+	place.call(-length * 0.5 + 0.06, 0.0, 0.0, Vector3(0.12, 0.16, width), stone)     # the curved end
+	place.call(0.0, 0.0, 0.03, Vector3(length * 0.62, 0.05, 0.06), stone)             # the spina
+	_add("f_obelisk", spot, 0.05, 0.0, Vector3.ONE * 0.55, Color(0.92, 0.82, 0.55))
+# --- G1 city (end) ---------------------------------------------------------------------------

@@ -44,6 +44,13 @@ var _in_urbs := false
 var _urbs_busy := false
 var _urbs_cooldown := 0   ## msec tick before which zooming in will not open the city again
 var _veil := ColorRect.new()
+# --- G1 city (begin): the descent into Rome and the climb back out, under clouds
+const DESCENT_SECONDS := 1.4    ## the map camera dives at Rome while the clouds gather
+const CLIMB_SECONDS := 1.2      ## the city camera rises while they gather again
+const ARRIVE_SECONDS := 2.4     ## the city camera comes down out of the clouds
+var _cloud_layer: CanvasLayer
+var _cloud_rect := ColorRect.new()
+# --- G1 city (end)
 
 
 func _ready() -> void:
@@ -489,7 +496,113 @@ func _map_shown(shown: bool) -> void:
 		rig.camera.current = true
 
 
-## Fade from the map into the city of Rome in the game's year, over the place the map looked at.
+# --- G1 city (begin): the clouds and the map camera's dive and rise -------------------------
+
+## Gather (1) or part (0) the clouds over the whole screen.
+func _clouds_to(cover: float, seconds: float) -> void:
+	if _cloud_layer == null:
+		_cloud_layer = CanvasLayer.new()
+		_cloud_layer.layer = 94
+		_cloud_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+		_cloud_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		var mat := ShaderMaterial.new()
+		var sh := Shader.new()
+		sh.code = CLOUD_SHADER
+		mat.shader = sh
+		mat.set_shader_parameter("cover", 0.0)
+		_cloud_rect.material = mat
+		_cloud_layer.add_child(_cloud_rect)
+		add_child(_cloud_layer)
+	var m := _cloud_rect.material as ShaderMaterial
+	var from := float(m.get_shader_parameter("cover"))
+	_cloud_layer.visible = true
+	var tween := create_tween()
+	tween.tween_method(func(v: float) -> void: m.set_shader_parameter("cover", v), from, cover, maxf(seconds, 0.01)).set_trans(Tween.TRANS_SINE)
+	await tween.finished
+	if cover <= 0.0:
+		_cloud_layer.visible = false
+
+
+const CLOUD_SHADER := """
+shader_type canvas_item;
+uniform float cover = 0.0;
+float h(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+float n(vec2 p) { vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h(i), h(i + vec2(1, 0)), f.x), mix(h(i + vec2(0, 1)), h(i + vec2(1, 1)), f.x), f.y); }
+float fbm(vec2 p) { float a = 0.5; float s = 0.0; for (int k = 0; k < 5; k++) { s += a * n(p); p *= 2.03; a *= 0.5; } return s; }
+void fragment() {
+	vec2 sz = 1.0 / SCREEN_PIXEL_SIZE;
+	vec2 c = (FRAGCOORD.xy - 0.5 * sz) / sz.y;
+	// the clouds rush past outwards as the camera moves through them
+	float zoom = mix(1.0, 0.55, cover);
+	vec2 p = c * zoom * 3.2 + vec2(TIME * 0.05, TIME * 0.02);
+	float f = (fbm(p) + 0.35 * fbm(p * 2.7 + 11.0)) / 1.35;
+	f += 0.18 * length(c) * (1.0 - cover);   // the edges of the view cloud over first
+	float thr = 0.86 - cover * 0.62;          // a few wisps, then banks, then all white
+	float a = smoothstep(thr - 0.07, thr + 0.07, f);
+	a = max(a, smoothstep(0.88, 1.0, cover));
+	vec3 lit = vec3(0.97, 0.97, 0.98);
+	vec3 shade = vec3(0.74, 0.79, 0.88);
+	vec3 col = mix(shade, lit, smoothstep(0.55, 1.15, f));
+	COLOR = vec4(col, a);
+}
+"""
+
+
+## Put the map camera over `point` at `d` (below the nearest zoom too, which the rig itself
+## never goes: there it keeps its nearest pitch).
+func _g1_place_rig(point: Vector3, d: float) -> void:
+	rig.position = Vector3(point.x, 0.0, point.z)
+	rig.distance = d
+	rig.target_distance = d
+	if d >= rig.near:
+		rig._apply()
+		return
+	var pitch := CameraRig.PITCH_NEAR
+	rig.camera.near = maxf(0.05, d * 0.05)
+	rig.camera.position = Vector3(0, sin(pitch), cos(pitch)) * d
+	rig.camera.look_at(rig.global_position, Vector3.UP)
+
+
+## The map camera dives at `point` (keeping its heading) while the clouds gather.
+func _g1_dive(point: Vector3) -> void:
+	rig.set_process(false)
+	rig.set_process_unhandled_input(false)
+	var from := rig.position
+	var d0 := rig.distance
+	var d1 := rig.near * 0.4
+	_clouds_to(1.0, DESCENT_SECONDS)
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		var e := t * t   # speeding up as it falls
+		_g1_place_rig(from.lerp(point, smoothstep(0.0, 1.0, t)), exp(lerpf(log(d0), log(d1), e))), 0.0, 1.0, DESCENT_SECONDS)
+	await tween.finished
+	for i in 2:   # a frame of nothing but cloud before the city is built under it
+		await get_tree().process_frame
+
+
+## The map camera rises out of the clouds over `point` to distance `d`.
+func _g1_rise(point: Vector3, d: float) -> void:
+	rig.set_process(false)
+	rig.set_process_unhandled_input(false)
+	var d0 := rig.near * 0.4
+	_g1_place_rig(point, d0)
+	_clouds_to(0.0, DESCENT_SECONDS * 1.1)
+	var tween := create_tween()
+	tween.tween_method(func(t: float) -> void:
+		var e := 1.0 - (1.0 - t) * (1.0 - t)   # slowing as it comes out
+		_g1_place_rig(point, exp(lerpf(log(d0), log(d), e))), 0.0, 1.0, DESCENT_SECONDS * 1.2)
+	await tween.finished
+	rig.set_process(true)
+	rig.set_process_unhandled_input(true)
+	rig._apply()
+# --- G1 city (end) ---------------------------------------------------------------------------
+
+
+## Go down from the map into the city of Rome in the game's year, over the place the map looked
+## at. G1 city: one continuous descent: the map camera dives at Rome, keeping its heading, while
+## clouds gather; under them the city opens at the same place, looking north as the map does, and
+## the city camera comes down out of the clouds. (`instant`: --urbs, straight in.)
 func _enter_urbs(instant := false) -> void:
 	if _in_urbs or _urbs_busy or earth == null:
 		return
@@ -499,24 +612,37 @@ func _enter_urbs(instant := false) -> void:
 		add_child(urbs)
 		urbs.exit_requested.connect(_leave_urbs)
 		_wire_urbs()   # F2 play
-	if not instant:
-		await _veil_to(1.0, 0.45)
 	var frame := _rome_frame()
+	if not instant:
+		# --- G1 city: from far off (the Visit Rome button), fly over to Rome first
+		var reach: float = (frame["north"] as Vector3).length() * 0.2 * UrbsGeo.M_PER_DEG_LAT * 1.4
+		var gap := Vector2(rig.position.x - frame["origin"].x, rig.position.z - frame["origin"].z).length()
+		if gap > reach or rig.distance > rig.near * 3.0:
+			await rig.fly_to(frame["origin"], rig.near * 1.3).finished
 	var off: Vector3 = rig.position - frame["origin"]
 	var east: Vector3 = frame["east"]
 	var north: Vector3 = frame["north"]
 	var local := Vector3(off.dot(east) / east.length_squared(), 0.0, -off.dot(north) / north.length_squared())
 	if local.length() > 2500.0:   # the map was looking somewhere else: open over the Forum
 		local = Vector3.ZERO
+	if not instant:
+		await _g1_dive(frame["origin"] + east * local.x - north * local.z)
 	_in_urbs = true
 	_map_shown(false)
 	var city_events: Array = (view.get("city", {}) as Dictionary).get("events", []) if view.get("city") is Dictionary else []
 	urbs.city_view = view.get("city", {}) if view.get("city") is Dictionary else {}   # F1 ideas: anachronisms
 	urbs.set_play_view(view)   # F2 play: the places' actions, End year
 	urbs.open(int(options.get("year", view.get("year", -300))), local, options if instant else {}, city_events)
-	_urbs_busy = false
 	if not instant:
-		await _veil_to(0.0, 0.7)
+		# --- G1 city: high over the same place, heading north and pitched like the map's camera,
+		# then down out of the clouds
+		urbs.cam.snap_city(local, UrbsCamera.MAX_ORBIT, 0.0)
+		urbs.cam.set_city_pitch(-CameraRig.PITCH_NEAR)
+		urbs.cam.go_city(local, 1700.0, ARRIVE_SECONDS, 0.0)
+		_urbs_busy = false
+		await _clouds_to(0.0, ARRIVE_SECONDS * 0.75)
+		return
+	_urbs_busy = false
 
 
 ## F1 client: open the city at a venue with one of the turn's events playing there (the Watch
@@ -611,21 +737,33 @@ func _urbs_idea(text: String, context: String, done: Callable) -> void:
 # --- F2 play (end) ---------------------------------------------------------------------------
 
 
-## Fade from the city back to the map, over the place the city was looking at.
+## Back from the city to the map, over the place the city was looking at. G1 city: the city
+## camera climbs into the clouds, heading north; above them the map camera rises out of them
+## over Rome to its nearest zoom.
 func _leave_urbs() -> void:
 	if not _in_urbs or _urbs_busy:
 		return
 	_urbs_busy = true
-	await _veil_to(1.0, 0.45)
 	var frame := _rome_frame()
 	var at: Vector3 = urbs.cam.focus()
-	rig.look_at_point(frame["origin"] + (frame["east"] as Vector3) * at.x - (frame["north"] as Vector3) * at.z, maxf(rig.near * 2.2, 40.0))
+	if urbs.interior != null:   # from inside a building: out of the door first, under the clouds
+		await _clouds_to(1.0, 0.5)
+		urbs._leave_interior_now()
+		urbs.cam.snap_city(at, 900.0, urbs.cam.yaw)
+	urbs.hud.hide_card()
+	urbs.cam.go_city(Vector3(at.x, 0.0, at.z), UrbsCamera.MAX_ORBIT, CLIMB_SECONDS + 0.3, 0.0)
+	urbs.cam.yaw = wrapf(urbs.cam.yaw, -PI, PI)
+	var turn := create_tween()   # turn to face north, as the map does
+	turn.tween_property(urbs.cam, "yaw", 0.0, CLIMB_SECONDS).set_trans(Tween.TRANS_SINE)
+	urbs.cam.set_city_pitch(-CameraRig.PITCH_NEAR)
+	await _clouds_to(1.0, CLIMB_SECONDS)
+	var point: Vector3 = frame["origin"] + (frame["east"] as Vector3) * at.x - (frame["north"] as Vector3) * at.z
 	urbs.close()
 	_in_urbs = false
 	_map_shown(true)
 	_urbs_cooldown = Time.get_ticks_msec() + 1500
+	await _g1_rise(point, maxf(rig.near * 2.2, 40.0))
 	_urbs_busy = false
-	await _veil_to(0.0, 0.6)
 
 
 ## A saved game was loaded: redraw the map for it (a different region if need be).
