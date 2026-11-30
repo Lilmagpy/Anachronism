@@ -469,6 +469,7 @@ static func build(urbs: Node3D, year: int, streets: Object) -> Node3D:
 	var roads := _build_roads(streets)
 	if roads != null:
 		root.add_child(roads)
+		print("G1DBG roads ", (roads as MeshInstance3D).mesh.get_aabb(), " ", roads.is_visible_in_tree(), " ", roads.get_path())
 	if _scatter.is_empty():
 		_build_scatter()
 	for item: Array in _scatter:
