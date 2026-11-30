@@ -1,5 +1,12 @@
 """Pydantic models for content packs. Unknown fields are errors, so typos are caught."""
 
+from anachronism.content.schema.acts import (  # G1: the guided campaign (D-307)
+    Act,
+    Campaign,
+    ChapterEffect,
+    Condition,
+    Objective,
+)
 from anachronism.content.schema.base import (
     CURRENT_SCHEMA_VERSION,
     Confidence,
@@ -108,6 +115,7 @@ __all__ = [
     "SINGLE_KINDS",
     "SPECIAL_SPEAKERS",
     "Access",
+    "Act",
     "AllyStatus",
     "AllyTreaty",
     "AlmanacEntry",
@@ -115,9 +123,11 @@ __all__ = [
     "BattleSide",
     "Branch",
     "Building",
+    "Campaign",
     "Category",
     "Chapter",
     "ChapterChoice",
+    "ChapterEffect",
     "Choice",
     "CityRules",
     "CityTimeline",
@@ -125,6 +135,7 @@ __all__ = [
     "College",
     "ColonyFoundation",
     "ColonyKind",
+    "Condition",
     "Confidence",
     "Deeds",
     "Dialogue",
@@ -154,6 +165,7 @@ __all__ = [
     "Monument",
     "MonumentBuilt",
     "MonumentEvent",
+    "Objective",
     "OfficeHeld",
     "Order",
     "PackManifest",

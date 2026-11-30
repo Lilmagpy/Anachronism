@@ -611,7 +611,7 @@ chapters:
         legitimacy_bp: 400
         outcome: >-
           Agrippa takes the fleet to battle. By Dio's later account Sextus has "perished" before the Armenian king is taken. The sea is open again.
-                deeds: {ships: 50}
+        deeds: {ships: 50}
       - label: "Make peace with Sextus"
         wealth_bp: -500
         legitimacy_bp: -300

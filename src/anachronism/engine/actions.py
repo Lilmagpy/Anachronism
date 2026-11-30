@@ -512,6 +512,18 @@ class ConsultBooks(Frozen):
     civ: str
 
 
+class Visit(Frozen):
+    """The player arrives at a place of Rome (G1, D-307): costs nothing, changes nothing else.
+
+    ``monument_id`` is a monument id (the Curia, the Rostra...). It is recorded like every
+    action, so the campaign's "go to the Curia" objectives replay exactly.
+    """
+
+    kind: Literal["visit"] = "visit"
+    civ: str
+    monument_id: str
+
+
 CityActs = Contio | VowTemple | GiveGames | ChooseSite | Expiate | ConsultBooks
 
 
@@ -594,7 +606,8 @@ Action = Annotated[
     | GiveGames
     | ChooseSite
     | Expiate
-    | ConsultBooks,
+    | ConsultBooks
+    | Visit,
     Field(discriminator="kind"),
 ]
 

@@ -16,6 +16,7 @@ from anachronism.content.schema import (
     AllyTreaty,
     AlmanacEntry,
     Building,
+    Campaign,
     Chapter,
     CityTimeline,
     ColonyFoundation,
@@ -55,6 +56,7 @@ from anachronism.content.schema import (
 from anachronism.content.schema.rome_society import RomeSociety  # F1 rome_society (R4)
 from anachronism.engine.actions import LoggedAction, Priority
 from anachronism.engine.city_state import CityState
+from anachronism.engine.goals_state import CampaignState  # G1 (D-307)
 from anachronism.engine.republic_state import RepublicState
 from anachronism.engine.rng import RngState
 from anachronism.engine.rome_society_state import RomeSocietyState  # F1 rome_society (R4)
@@ -150,6 +152,8 @@ class World(Frozen):
     treaties: dict[str, AllyTreaty] = Field(default_factory=dict)
     colonies: dict[str, ColonyFoundation] = Field(default_factory=dict)
     provinciae: dict[str, ProvinciaDefinition] = Field(default_factory=dict)
+    campaign: Campaign | None = None  # G1 (D-307)
+    """The guided campaign this game is an act of; ``None`` in Free Play."""
 
 
 class Construction(Mutable):
@@ -564,6 +568,8 @@ class GameState(Mutable):
     """Religion, land, grain, coin and the legions (engine/rome_society.py); Republic only."""
     victory_start: dict[str, int] = Field(default_factory=dict)
     """The player's share on each victory path at the start: victory means gaining ground."""
+    campaign: CampaignState | None = None  # G1 (D-307)
+    """Glory, Liberty, the act and its missions (engine/goals.py); ``None`` in Free Play."""
 
     def owned_provinces(self, civ_id: str) -> list[str]:
         """Ids of the provinces a civilisation owns, sorted."""

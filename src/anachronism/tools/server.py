@@ -26,7 +26,8 @@ from anachronism.engine.actions import (
     StartProject,
 )
 from anachronism.engine.bots import Bot, make_bot
-from anachronism.engine.game import apply_action, end_turn, new_game
+from anachronism.engine.game import apply_action, end_turn, new_campaign, new_game, next_act
+from anachronism.engine.goals import acknowledge
 from anachronism.engine.rulings import Verdict
 from anachronism.engine.save import SaveError, dumps, loads
 from anachronism.engine.state import Event, GameState
@@ -53,6 +54,9 @@ ACTION = TypeAdapter[Action](Action)
 AUTOSAVE = "autosave"
 """The save slot written after every turn."""
 
+UNLOCKED_FILE = "campaign.json"
+"""The acts of the campaign the player has opened, kept in the settings folder (G1, D-307)."""
+
 
 class RequestError(Exception):
     """A request the server understood but cannot carry out; sent back as an error reply."""
@@ -62,10 +66,16 @@ class Session:
     """One game being played through the bridge."""
 
     def __init__(
-        self, content: Content, saves_dir: Path, pipeline: IdeaPipeline | None = None
+        self,
+        content: Content,
+        saves_dir: Path,
+        pipeline: IdeaPipeline | None = None,
+        settings_dir: Path | None = None,
     ) -> None:
         self.content = content
         self.saves_dir = saves_dir
+        self.settings_dir = settings_dir if settings_dir is not None else saves_dir.parent
+        """Where the player's settings live (not the save): the unlocked acts (G1)."""
         self.pipeline = pipeline or IdeaPipeline(LlmConfig(offline=True), use_files=False)
         self.state: GameState | None = None
         self.rivals: dict[str, Bot] = {}
@@ -81,17 +91,30 @@ class Session:
         """Start a scenario: ``{"scenario": "bronze_dawn", "civ": "veyra", "seed": 1}``.
 
         ``civ`` (optional) is the civilisation the player guides; ``rivals`` picks the bots.
+        ``{"campaign": true, "act": "act1"}`` starts the guided campaign (G1) at an act listed
+        as unlocked by ``campaign_unlocked``; without ``act``, at the first.
         """
         civ = args.get("civ")
         try:
-            self.state = new_game(
-                self.content,
-                str(args.get("scenario", "bronze_dawn")),
-                int(args.get("seed", 1)),
-                None if civ is None else str(civ),
-                str(args.get("difficulty", "normal")),
-                chronicle=bool(args.get("chronicle", False)),
-            )
+            if args.get("campaign"):  # G1: the guided campaign, at an unlocked act (D-307)
+                act = str(args.get("act", "") or self._first_act())
+                if act not in self._unlocked():
+                    raise RequestError(f"act {act!r} is not unlocked yet")
+                self.state = new_campaign(
+                    self.content,
+                    act,
+                    int(args.get("seed", 1)),
+                    difficulty=str(args.get("difficulty", "normal")),
+                )
+            else:
+                self.state = new_game(
+                    self.content,
+                    str(args.get("scenario", "bronze_dawn")),
+                    int(args.get("seed", 1)),
+                    None if civ is None else str(civ),
+                    str(args.get("difficulty", "normal")),
+                    chronicle=bool(args.get("chronicle", False)),
+                )
             rivals = str(args.get("rivals", "growth"))
             self.rivals = {
                 c: make_bot(rivals) for c in self.state.civs if c != self.state.player_civ
@@ -140,6 +163,10 @@ class Session:
     def end_turn(self, args: dict[str, Any]) -> dict[str, Any]:
         """Let the rivals act, resolve the turn, and return the new view with its events."""
         state = self.game()
+        if state.campaign is not None and state.campaign.finished:
+            raise RequestError("the campaign is over: start a new game")
+        if state.campaign is not None and state.campaign.outcome is not None:
+            raise RequestError("the act has ended: send ack_outcome to go on")
         counsel = self._counsel(state)
         state = self.game()
         for civ_id in sorted(self.rivals):
@@ -148,6 +175,7 @@ class Session:
                     state, _ = apply_action(state, action)
         before = snapshot(state)
         self.state, self.events = end_turn(state)
+        self._unlock_next()
         self._autosave()
         view = self._view(self.events)
         view["replay"] = build_replay(before, self.state, self.events)
@@ -156,6 +184,107 @@ class Session:
             voices = [counsel] + [v for v in voices if v.get("civ") != counsel["civ"]]
         view["voices"] = voices
         return view
+
+    # --- G1: the guided campaign (D-307) -----------------------------------------------------
+
+    def ack_outcome(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The player has seen the act's (or the game's) result: go on to the next act.
+
+        After an act the next act's scenario starts, with Glory, Liberty, the record and the
+        ideas carried over; after the last act (or a lost game) the campaign is over and
+        ``view.campaign.finished`` is true.
+        """
+        state = self.game()
+        camp = state.campaign
+        if camp is None or camp.outcome is None:
+            raise RequestError("there is no result to acknowledge")
+        if camp.outcome.next_act is not None:
+            self._unlock(camp.outcome.next_act)
+            self.state = next_act(self.content, state)
+            self.rivals = {
+                c: make_bot("growth") for c in self.state.civs if c != self.state.player_civ
+            }
+            self.events = list(self.state.events)
+            self._autosave()
+            view = self._view(self.events)
+            view["voices"] = opening_voices(self.content, self.state)
+            return view
+        new = state.model_copy(deep=True)
+        acknowledge(new)
+        self.state = new
+        self._autosave()
+        return self._view(self.events)
+
+    def campaign_unlocked(self, args: dict[str, Any]) -> dict[str, Any]:
+        """The campaign's acts and which are unlocked (kept in the settings folder, not a save).
+
+        ``{"unlock": "act3"}`` unlocks an act; ``{"reset": true}`` locks all but the first.
+        """
+        acts = self._acts()
+        if args.get("reset"):
+            self._write_unlocked([])
+        if "unlock" in args:
+            act = str(args["unlock"])
+            if act not in {a.id for a in acts}:
+                raise RequestError(f"no act {act!r} in the campaign")
+            self._unlock(act)
+        unlocked = self._unlocked()
+        return {
+            "unlocked": [a.id for a in acts if a.id in unlocked],
+            "acts": [
+                {
+                    "id": a.id,
+                    "n": a.n,
+                    "title": a.title,
+                    "question": a.question,
+                    "from": a.from_year,
+                    "to": a.to_year,
+                    "scenario": a.scenario,
+                    "unlocked": a.id in unlocked,
+                }
+                for a in acts
+            ],
+        }
+
+    def _acts(self) -> list[Any]:
+        campaigns = self.content.campaigns
+        if not campaigns:
+            return []
+        return list(campaigns[sorted(campaigns)[0]].acts)
+
+    def _first_act(self) -> str:
+        acts = self._acts()
+        if not acts:
+            raise RequestError("there is no campaign in the content")
+        return str(acts[0].id)
+
+    def _unlocked(self) -> set[str]:
+        """The first act, and every act the player has reached."""
+        acts = self._acts()
+        found = {acts[0].id} if acts else set()
+        try:
+            raw = json.loads((self.settings_dir / UNLOCKED_FILE).read_text(encoding="utf-8"))
+            found |= {str(a) for a in raw.get("unlocked", []) if isinstance(a, str)}
+        except (OSError, ValueError, AttributeError):
+            pass  # no file yet, or a damaged one: only the first act
+        return found & {a.id for a in acts}
+
+    def _unlock(self, act: str) -> None:
+        self._write_unlocked(sorted(self._unlocked() | {act}))
+
+    def _write_unlocked(self, unlocked: list[str]) -> None:
+        try:
+            self.settings_dir.mkdir(parents=True, exist_ok=True)
+            text = json.dumps({"unlocked": unlocked}, indent=1) + "\n"
+            (self.settings_dir / UNLOCKED_FILE).write_text(text, encoding="utf-8")
+        except OSError:
+            pass  # a read-only disk must not stop the game
+
+    def _unlock_next(self) -> None:
+        """Finishing an act unlocks starting directly at the next one."""
+        camp = self.state.campaign if self.state is not None else None
+        if camp is not None and camp.outcome is not None and camp.outcome.next_act:
+            self._unlock(camp.outcome.next_act)
 
     def _counsel(self, state: GameState) -> dict[str, Any] | None:
         """One aware rival court decides its move with the model (brief §7.2), if online.
@@ -436,6 +565,8 @@ def handle(session: Session, line: str) -> tuple[dict[str, Any], bool]:
         "tree": session.tree,
         "history": session.history,
         "settings": session.settings,
+        "ack_outcome": session.ack_outcome,  # G1 (D-307)
+        "campaign_unlocked": session.campaign_unlocked,  # G1 (D-307)
     }
     handler = commands.get(str(command))
     if handler is None or not isinstance(args, dict):
@@ -461,8 +592,11 @@ def serve(lines: Iterable[str], out: TextIO, session: Session) -> None:
 def main() -> int:
     """Run the bridge on stdin/stdout. Saves go to $ANACHRONISM_SAVES (default ./saves)."""
     saves = Path(os.environ.get("ANACHRONISM_SAVES", "saves"))
-    config = load_config(Path(os.environ.get("ANACHRONISM_DATA", str(saves.parent))))
-    session = Session(load_content(), saves, make_pipeline(config))
+    data = Path(os.environ.get("ANACHRONISM_DATA", str(saves.parent)))
+    config = load_config(data)
+    # the unlocked acts live beside the saves folder (the app's user folder: on Windows under
+    # %APPDATA%, as the saves are), never in a save
+    session = Session(load_content(), saves, make_pipeline(config), settings_dir=data)
     # The client speaks UTF-8 with bare newlines on every machine; left alone, Windows would
     # read the player's text in its own code page and end each reply with a carriage return.
     for stream in (sys.stdin, sys.stdout):
