@@ -19,6 +19,13 @@ signal urbs_requested   # Urbs (D-289): the Visit Rome button
 signal city_requested(province_id: String)   ## fly to a city (from the Cities screen)
 signal spoke                    ## a character has started speaking (for the chime)
 signal armies_changed           ## the army selection changed: redraw the armies
+# --- G1 play (begin)
+signal mission_requested        ## the top bar's Glory or Liberty pressed: fold or unfold the mission tracker
+var top_reserve := 0.0          ## the bottom of the mission tracker (main.gd): the province card stays under it
+var _liberty_chip: Control = null   ## pulses red while the Republic is in danger
+var _liberty_danger := false
+var _pulse := 0.0
+# --- G1 play (end)
 
 const GOLD := Color(0.62, 0.20, 0.12)     ## headings: deep red on cream (UiStyle, D-059)
 const INK := UiStyle.INK
@@ -655,23 +662,58 @@ func _fill_top_bar() -> void:
 		emblem.add_theme_font_override("font", UiStyle.font("emblem"))
 		badge_inner.add_child(emblem)
 	_top.add_child(badge)
+	# --- G1 play (begin): the bar leads with the year and the act, then Glory and Liberty
+	var campaign: Variant = MissionHud.campaign_of(view)
 	var titles := VBoxContainer.new()
 	titles.add_theme_constant_override("separation", -4)
-	titles.add_child(UiStyle.label(str(status["name"]).to_upper(), 22, GOLD, "title", 900))
+	var head := year_text(view["year"])
+	var head_tip := "%s, turn %d: %d years pass at each End Turn." % [year_text(view["year"]), int(view["turn"]), int(view.get("years_per_turn", 10))]
+	if campaign is Dictionary:
+		var act: Dictionary = campaign.get("act", {})
+		head += "  ·  ACT %s" % MissionHud.roman(int(act.get("n", 1)))
+		head_tip = "Act %s of %d: %s, %s to %s (%d years left). %s" % [MissionHud.roman(int(act.get("n", 1))), int(act.get("of", 6)), str(act.get("title", "")),
+			year_text(int(act.get("from", 0))), year_text(int(act.get("to", 0))), int(act.get("years_left", 0)), head_tip]
+	else:
+		head += "  ·  " + str(status["name"]).to_upper()
+	var head_label := UiStyle.label(head, 22, GOLD, "title", 900)
+	head_label.tooltip_text = head_tip
+	head_label.mouse_filter = Control.MOUSE_FILTER_STOP
+	titles.add_child(head_label)
 	var reign := ""
 	if str(status.get("ruler", "")) != "":
-		reign = " · %s (%d)" % [status["ruler"], int(status["ruler_age"])]
+		reign = "%s (%d)" % [status["ruler"], int(status["ruler_age"])]
 	elif int(status.get("ruler_age", 0)) > 0:
-		reign = " · a new ruler (%d)" % int(status["ruler_age"])
+		reign = "a new ruler (%d)" % int(status["ruler_age"])
 	var consuls := _consul_text()   # Republic (D-286): the consuls stand where a ruler would
 	if consuls != "":
-		reign = " · " + consuls
-	var reign_line := UiStyle.label("%s · turn %d%s" % [year_text(view["year"]), view["turn"], reign], 15, DIM, "body", 700)
+		reign = consuls
+	if campaign is Dictionary:
+		reign = str(campaign.get("act", {}).get("title", "")) + ("  ·  " + reign if reign != "" else "")
+	elif reign == "":
+		reign = "Free play"
+	var reign_line := UiStyle.label(reign, 15, DIM, "body", 700)
+	reign_line.clip_text = true
+	reign_line.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	reign_line.custom_minimum_size.x = 260 if get_viewport().get_visible_rect().size.x < 1500 else 320
 	if consuls != "":   # F1 client: the year named by its consuls, as the Romans did; hover for the whole college
-		reign_line.tooltip_text = "The Romans named each year by its consuls. Turn %d: %d years pass at each End Turn. The Senate tab (4) lists every magistrate of the year." % [int(view["turn"]), int(view.get("years_per_turn", 10))]
+		reign_line.tooltip_text = "The Romans named each year by its consuls: %s. Turn %d: %d years pass at each End Turn. The Senate tab (4) lists every magistrate of the year." % [consuls, int(view["turn"]), int(view.get("years_per_turn", 10))]
 		reign_line.mouse_filter = Control.MOUSE_FILTER_STOP
 	titles.add_child(reign_line)
 	_top.add_child(titles)
+	_liberty_chip = null
+	_liberty_danger = false
+	if campaign is Dictionary:
+		var glory: Dictionary = campaign.get("glory", {})
+		var liberty: Dictionary = campaign.get("liberty", {})
+		_top.add_child(_campaign_chip("GLORY", number(int(glory.get("value", 0))), int(glory.get("change", 0)), MissionHud.GLORY_GOLD.darkened(0.15),
+			"Glory: your score. History's Rome had %s by this year; finish above history at 27 BC for Bronze. Press to fold or unfold the mission." % number(int(glory.get("par", 0)))))
+		var lib := int(liberty.get("value", 0))
+		_liberty_danger = bool(liberty.get("danger", false))
+		_liberty_chip = _campaign_chip("LIBERTY", "%d" % lib, int(liberty.get("change", 0)),
+			GOOD if lib >= 50 and not _liberty_danger else (Color(0.80, 0.48, 0.05) if lib >= 25 and not _liberty_danger else BAD),
+			("THE REPUBLIC IS IN DANGER. " if _liberty_danger else "") + "Liberty: the Republic's health, 0 to 100. At 0 one man takes Rome and the game is lost. Press to fold or unfold the mission.")
+		_top.add_child(_liberty_chip)
+	# --- G1 play (end)
 	var strip := Control.new()  # the figures; clipped, never pushing the menu off the screen
 	strip.clip_contents = true
 	strip.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -687,23 +729,23 @@ func _fill_top_bar() -> void:
 	_stats.add_child(VSeparator.new())
 	var stores: Dictionary = status["stores"]
 	var republic: bool = view.get("republic") != null
-	_stat("people", "People: more people means more workers, more soldiers and more taxes", people(status["population"]), trends["population"], true)
-	_stat("food", "Food in store: if it runs out, people starve (%s)" % number(stores["food"]), compact(stores["food"]), trends["food"], true)
-	_stat("materials", "Materials: stone, timber and metal for building and experiments (%s)" % number(stores["materials"]), compact(stores["materials"]), 0, true)
-	_stat("wealth", "Wealth: pays for experiments, embassies, games and decrees (%s)" % number(stores["wealth"]), compact(stores["wealth"]), 0, true)
-	_stat("knowledge", "Knowledge: your scholars' learning, spent on every new idea (%s)" % number(stores["knowledge"]), compact(stores["knowledge"]), 0, true)
+	_stat("people", "People: more people means more workers, more soldiers and more taxes", people(status["population"]), trends["population"], true, "people")   # G1 play: each figure named under it
+	_stat("food", "Food in store: if it runs out, people starve (%s)" % number(stores["food"]), compact(stores["food"]), trends["food"], true, "food")
+	_stat("materials", "Materials: stone, timber and metal for building and experiments (%s)" % number(stores["materials"]), compact(stores["materials"]), 0, true, "materials")
+	_stat("wealth", "Wealth: pays for experiments, embassies, games and decrees (%s)" % number(stores["wealth"]), compact(stores["wealth"]), 0, true, "wealth")
+	_stat("knowledge", "Knowledge: your scholars' learning, spent on every new idea (%s)" % number(stores["knowledge"]), compact(stores["knowledge"]), 0, true, "knowledge")
 	if width < 1400:   # F1 client: a small window shows the people's temper rather than the workforce (the Projects tab has it)
 		pass
 	elif width < 1700:   # F1 client: the bar must fit with every trend arrow showing; free hands are in the Projects tab too
-		_stat("labour", "Labour: your workforce, of whom %s are free for experiments (the Projects tab says more)" % number(status["free_labour"]), compact(status["workforce"]), 0, true)
+		_stat("labour", "Labour: your workforce, of whom %s are free for experiments (the Projects tab says more)" % number(status["free_labour"]), compact(status["workforce"]), 0, true, "labour")
 	else:
-		_stat("labour", "Labour: your workforce, and in brackets how many are free for experiments (%s, %s free)" % [number(status["workforce"]), number(status["free_labour"])], "%s (%s)" % [compact(status["workforce"]), compact(status["free_labour"])], 0, true)
+		_stat("labour", "Labour: your workforce, and in brackets how many are free for experiments (%s, %s free)" % [number(status["workforce"]), number(status["free_labour"])], "%s (%s)" % [compact(status["workforce"]), compact(status["free_labour"])], 0, true, "labour")
 	_stats.add_child(VSeparator.new())
-	_stat("literacy", "Literacy: who can read; it speeds learning, and some ideas need it", pct(status["literacy_bp"]), trends["literacy_bp"], true)
-	_stat("unrest", "Unrest: when it runs high come riots, then revolts", pct(status["unrest_bp"]), trends["unrest_bp"], false)
+	_stat("literacy", "Literacy: who can read; it speeds learning, and some ideas need it", pct(status["literacy_bp"]), trends["literacy_bp"], true, "literacy")
+	_stat("unrest", "Unrest: when it runs high come riots, then revolts", pct(status["unrest_bp"]), trends["unrest_bp"], false, "unrest")
 	_stat("legitimacy", ("Legitimacy: the people's trust in the Republic and its magistrates; it holds the state and its legions together" if republic
-		else "Legitimacy: the people's trust in the throne; it holds the realm and its armies together"), pct(status["legitimacy_bp"]), trends["legitimacy_bp"], true)
-	_stat("suspicion", "Suspicion: how uncanny your progress looks to the world; it draws spies and enemies", pct(status["suspicion_bp"]), trends["suspicion_bp"], false)
+		else "Legitimacy: the people's trust in the throne; it holds the realm and its armies together"), pct(status["legitimacy_bp"]), trends["legitimacy_bp"], true, "trust")
+	_stat("suspicion", "Suspicion: how uncanny your progress looks to the world; it draws spies and enemies", pct(status["suspicion_bp"]), trends["suspicion_bp"], false, "suspicion")
 	var visit := Button.new()   # Urbs (D-289): walk into the city of Rome
 	visit.text = "Visit Rome" if width >= 1500 else "Rome"
 	visit.tooltip_text = "Walk through the city of Rome as it stood in this year: zoom in to the streets and click a building (V)"
@@ -755,8 +797,8 @@ func _consul_text() -> String:
 
 
 ## One figure with its icon and a trend arrow; `up_is_good` decides green or red.
-## Hover it for its name.
-func _stat(icon: String, name: String, value: String, trend: int, up_is_good: bool) -> void:
+## Hover it for its name. G1 play: `caption` names it in small letters under the figure.
+func _stat(icon: String, name: String, value: String, trend: int, up_is_good: bool, caption := "") -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 3 if get_viewport().get_visible_rect().size.x < 1400 else 5)
 	row.tooltip_text = name
@@ -773,7 +815,58 @@ func _stat(icon: String, name: String, value: String, trend: int, up_is_good: bo
 		var arrow := UiStyle.label("▲" if trend > 0 else "▼", 14, GOOD if good else BAD)
 		arrow.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		row.add_child(arrow)
-	_stats.add_child(row)
+	# --- G1 play (begin): the figure's name under it
+	if caption == "":
+		_stats.add_child(row)
+		return
+	var cell := VBoxContainer.new()
+	cell.add_theme_constant_override("separation", -3)
+	cell.tooltip_text = name
+	cell.mouse_filter = Control.MOUSE_FILTER_STOP
+	cell.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(row)
+	var under := UiStyle.label(caption, 11, DIM, "body", 800)
+	under.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	cell.add_child(under)
+	_stats.add_child(cell)
+	# --- G1 play (end)
+
+
+# --- G1 play (begin): Glory and Liberty in the top bar ------------------------------------------
+
+## A campaign figure in the top bar: its name small, its value large, the last change beside it.
+## Pressing it folds or unfolds the mission tracker.
+func _campaign_chip(caption: String, value: String, change: int, colour: Color, tip: String) -> Control:
+	var chip := Button.new()
+	chip.flat = true
+	chip.focus_mode = Control.FOCUS_NONE
+	chip.tooltip_text = tip
+	chip.pressed.connect(func(): mission_requested.emit())
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", -6)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.alignment = BoxContainer.ALIGNMENT_CENTER
+	var top := UiStyle.label(caption, 12, DIM, "body", 900)
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(top)
+	var line := HBoxContainer.new()
+	line.add_theme_constant_override("separation", 6)
+	line.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var figure := UiStyle.label(value, 26, colour, "title", 900)
+	figure.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	line.add_child(figure)
+	if change != 0:
+		var delta := UiStyle.label("%+d" % change, 15, GOOD if change > 0 else BAD, "body", 900)
+		delta.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+		delta.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		line.add_child(delta)
+	box.add_child(line)
+	chip.add_child(box)
+	chip.custom_minimum_size = Vector2(maxf(box.get_combined_minimum_size().x, 70.0) + 4.0, 52)
+	return chip
+# --- G1 play (end)
 
 
 # --- side panel: ideas, projects, world -------------------------------------------------
@@ -961,6 +1054,12 @@ func toggle_dev() -> void:
 
 
 func _process(delta: float) -> void:
+	# --- G1 play (begin): Liberty in danger pulses red in the top bar
+	if _liberty_danger and _liberty_chip != null and is_instance_valid(_liberty_chip):
+		_pulse += delta
+		var s := (sin(_pulse * 5.0) + 1.0) / 2.0
+		_liberty_chip.modulate = Color(1.0, 0.55 + 0.45 * s, 0.55 + 0.45 * s)
+	# --- G1 play (end)
 	if _dev.visible:
 		var lines := ["DEVELOPER (F3)", "fps %d" % Engine.get_frames_per_second()]
 		if not view.is_empty():
@@ -1557,7 +1656,7 @@ func _build_card() -> void:
 ## However long the card grows (many armies, open boxes), it never runs off the screen: past
 ## the room below the top bar it scrolls.
 func _fit_card() -> void:
-	var room := get_viewport().get_visible_rect().size.y - 96.0 - 24.0
+	var room := get_viewport().get_visible_rect().size.y - maxf(96.0, top_reserve + 8.0) - 24.0   # G1 play: under the mission tracker
 	var wanted := _card_body.get_combined_minimum_size().y
 	_card_scroll.custom_minimum_size = Vector2(344, minf(wanted, room))
 

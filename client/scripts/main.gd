@@ -12,6 +12,12 @@
 ## `--civ=ID` starts straight away as that civilisation (default rome).
 ## Urbs, the walk-in city of Rome (D-289): `--urbs` opens it at once; its other flags
 ## (`--year`, `--at`, `--mode`, `--hour`, `--then`, `--urbs-shots`) are listed in urbs.gd.
+## G1 play (D-307), the campaign: `--campaign[=actN]` starts the campaign at once (default act1);
+## `--screen=acts` shows the Acts picker (`--unlocked=act1,act2` overrides the unlocked acts);
+## `--campaign-fixture[=later]` draws client/data/fixtures/campaign_509_hand.json instead of the
+## view's campaign; `--mission=intro|popup|fanfare|act_won|act_lost|won|lost|warn` shows that card
+## or popup, `--objectives` unfolds the other objectives, `--go=N` presses Go there on the Nth
+## objective (0 = the current one) (all for screenshots).
 extends Node3D
 
 const UiScale := preload("res://scripts/ui_scale.gd")
@@ -44,6 +50,12 @@ var _in_urbs := false
 var _urbs_busy := false
 var _urbs_cooldown := 0   ## msec tick before which zooming in will not open the city again
 var _veil := ColorRect.new()
+# --- G1 play (begin)
+var mission: MissionHud       ## the mission tracker and the campaign's cards (mission_hud.gd)
+var _g1_here := ""            ## the place in Rome the player is at (its card or its inside)
+var _g1_visited := {}         ## "turn|monument" already reported to the engine as a visit
+var _g1_warned := -1          ## the turn whose End year warning was already shown
+# --- G1 play (end)
 
 
 func _ready() -> void:
@@ -59,6 +71,10 @@ func _ready() -> void:
 	for arg in OS.get_cmdline_user_args():
 		var parts := arg.trim_prefix("--").split("=", true, 1)
 		options[parts[0]] = parts[1] if parts.size() > 1 else "true"
+	# --- G1 play (begin): --campaign-fixture[=later] draws the hand-written campaign
+	if options.has("campaign-fixture"):
+		MissionHud.load_fixture("campaign" if str(options["campaign-fixture"]) == "true" else str(options["campaign-fixture"]))
+	# --- G1 play (end)
 	_setup_environment()
 	add_child(rig)
 	audio = GameAudio.new()
@@ -79,6 +95,11 @@ func _ready() -> void:
 	add_child(holder)
 	var real: Array = catalog["scenarios"].filter(func(s): return s["map"] != null and s["civs"].any(func(c): return c["id"] == "rome"))
 	var direct := options.has("scenario") or options.has("civ") or (options.has("screenshot") and not options.has("screen"))
+	# --- G1 play (begin): --campaign[=actN] starts the campaign straight away
+	if options.has("campaign") and not options.has("screen"):
+		_start_campaign("act1" if str(options["campaign"]) == "true" else str(options["campaign"]))
+		return
+	# --- G1 play (end)
 	if direct or real.is_empty():
 		_start_game(str(options.get("scenario", "punic_wars")), str(options.get("civ", "rome")))
 		return
@@ -91,10 +112,19 @@ func _ready() -> void:
 	menus.start_requested.connect(_start_game)
 	menus.quit_requested.connect(func(): get_tree().quit())
 	menus.continue_requested.connect(_continue_game)
+	# --- G1 play (begin): the campaign and its acts on the title screen
+	menus.campaign_requested.connect(_start_campaign)
+	menus.acts = _g1_acts()
+	menus.unlocked = _g1_unlocked()
+	# --- G1 play (end)
 	var saves: Variant = bridge.request("saves")
 	if saves != null:
 		menus.can_continue = saves["saves"].any(func(s): return s["name"] == "autosave")
 	menus.show_title()
+	# --- G1 play (begin)
+	if options.get("screen", "") == "acts" or options.has("smoke"):
+		menus.show_acts()
+	# --- G1 play (end)
 	if options.get("screen", "") == "picker" or options.has("smoke"):
 		menus.show_picker(str(options.get("pick", "")))
 	if options.has("continue"):  # --continue: resume the autosave, as the title button does
@@ -252,6 +282,20 @@ func _notice(text: String) -> CanvasLayer:
 # --- playing on the real map ---------------------------------------------------------
 
 func _build_hud() -> void:
+	# --- G1 play (begin): the mission tracker, added first so the map HUD's dialogs cover it
+	mission = MissionHud.new()
+	mission.source = func() -> Dictionary: return view
+	mission.covered = _g1_covered
+	mission.audio = audio
+	mission.quiet = options.has("screenshot") or options.has("smoke")
+	mission.still = options.has("screenshot")
+	add_child(mission)
+	mission.go_there.connect(_go_there)
+	mission.outcome_acknowledged.connect(_g1_ack_outcome)
+	mission.title_requested.connect(func():
+		bridge.stop()
+		get_tree().reload_current_scene())
+	# --- G1 play (end)
 	hud = GameHud.new()
 	add_child(hud)
 	game_menu = GameMenu.new()
@@ -282,7 +326,8 @@ func _build_hud() -> void:
 		get_tree().reload_current_scene())
 	hud.action_requested.connect(_on_action)
 	hud.armies_changed.connect(_draw_armies)
-	hud.end_turn_requested.connect(_on_end_turn)
+	hud.end_turn_requested.connect(_g1_end_turn)   # G1 play: warns of objectives due this year first
+	hud.mission_requested.connect(mission.toggle)   # G1 play: the top bar's Glory and Liberty
 	hud.idea_submitted.connect(_on_idea)
 	_refresh_dev()
 	var court: Variant = bridge.request("settings")
@@ -394,7 +439,17 @@ func _build_hud() -> void:
 			"path": "economic" if won else "collapse", "year": view["year"]})
 	if options.has("visit"):
 		_visit_capital()
-	if options.has("tour") or (not Tutorial.seen() and not options.has("smoke") and not options.has("screenshot")):
+	# --- G1 play (begin): screenshots of the campaign's cards; the campaign's act intro and first
+	# objectives teach the game, so the old tour starts by itself only in Free Play
+	if options.has("objectives"):
+		mission.open_others()
+	if options.has("mission"):
+		_g1_demo(str(options["mission"]))
+	if options.has("go"):
+		_g1_demo_go(int(options["go"]))
+	var campaign_on := MissionHud.campaign_of(view) != null
+	# --- G1 play (end)
+	if options.has("tour") or (not Tutorial.seen() and not options.has("smoke") and not options.has("screenshot") and not campaign_on):
 		var tour := Tutorial.new()
 		tour.start_at = int(options.get("tour", "1")) - 1 if str(options.get("tour", "")).is_valid_int() else 0
 		add_child(tour)
@@ -557,6 +612,11 @@ func _wire_urbs() -> void:
 	urbs.act_hook = _urbs_act
 	urbs.end_year_hook = _urbs_end_year
 	urbs.idea_hook = _urbs_idea
+	# --- G1 play (begin): End year in Rome warns first when an objective's deadline is this year
+	if urbs.hud.end_year_confirmed.is_connected(urbs.end_year):
+		urbs.hud.end_year_confirmed.disconnect(urbs.end_year)
+	urbs.hud.end_year_confirmed.connect(_g1_urbs_end_year)
+	# --- G1 play (end)
 
 
 ## An action pressed at a place in Rome: the engine's `act`, as the map's panels send it.
@@ -811,6 +871,21 @@ func _ground_height(point: Vector3) -> float:
 
 
 func _process(delta: float) -> void:
+	# --- G1 play (begin): the tracker follows the player between the map and the city, and
+	# arriving at an objective's place in Rome tells the engine (the recorded `visit` action)
+	if mission != null:
+		mission.place = "city" if _in_urbs else "map"
+		if hud != null:
+			hud.top_reserve = mission.tracker_bottom()
+		if _in_urbs and urbs != null and not _urbs_busy:
+			var here: String = urbs.interior_id if urbs.interior_id != "" else urbs.selected
+			if here != _g1_here:
+				_g1_here = here
+				if here != "":
+					_g1_arrived(here)
+		elif not _in_urbs:
+			_g1_here = ""
+	# --- G1 play (end)
 	if _in_urbs:   # Urbs (D-289): the map sleeps while the city is open
 		return
 	if menus != null and earth != null:  # the title backdrop drifts slowly east
@@ -832,6 +907,8 @@ func _process(delta: float) -> void:
 
 func _unhandled_input(event: InputEvent) -> void:
 	if provinces == null or _in_urbs:   # Urbs (D-289): the city reads its own keys
+		return
+	if mission != null and mission.is_open():   # G1 play: a campaign card waits for its answer
 		return
 	if _replay != null:  # a click or key skips the turn's replay
 		if (event is InputEventMouseButton or event is InputEventKey) and event.pressed:
@@ -1079,6 +1156,225 @@ func _take_screenshot(path: String) -> void:
 	get_viewport().get_texture().get_image().save_png(path)
 	bridge.stop()
 	get_tree().quit()
+
+
+# --- G1 play (begin): the campaign (D-307) ----------------------------------------------------
+
+const ACTS_FILE := "res://data/campaign_acts.json"
+
+
+## The campaign's acts for the Acts picker: the server's list when campaign_unlocked carries
+## one, else client/data/campaign_acts.json.
+func _g1_acts() -> Array:
+	var reply: Variant = bridge.request("campaign_unlocked")
+	if reply is Dictionary and reply.get("acts") is Array and not (reply["acts"] as Array).is_empty():
+		return reply["acts"]
+	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ACTS_FILE))
+	return parsed.get("acts", []) if parsed is Dictionary else []
+
+
+## The acts the player may start at (the server's campaign_unlocked, kept in the settings
+## folder; `--unlocked=act1,act2` for screenshots). Act I always.
+func _g1_unlocked() -> Array:
+	if options.has("unlocked"):
+		return Array(str(options["unlocked"]).split(","))
+	var reply: Variant = bridge.request("campaign_unlocked")
+	var acts: Variant = reply.get("unlocked") if reply is Dictionary else reply
+	if acts is Array:
+		return (acts as Array).map(func(a): return str(a.get("id", "")) if a is Dictionary else str(a))
+	return ["act1"]
+
+
+## New campaign (act1) or an unlocked act: the engine's new_game with {"campaign": true, "act"}.
+func _start_campaign(act_id: String) -> void:
+	var scenario := "rome_509"
+	for act in _g1_acts():
+		if str(act.get("id", "")) == act_id and act.has("scenario"):
+			scenario = str(act["scenario"])
+	_enter_game(bridge.request("new_game", {"scenario": scenario, "civ": "rome", "seed": int(options.get("seed", "1")),
+		"difficulty": str(options.get("difficulty", "normal")), "chronicle": not options.has("no-chronicle"),
+		"campaign": true, "act": act_id}))
+
+
+## Go there: a place in Rome (entering the city from the map first), a province on the map
+## (leaving the city first), or the end of the year.
+func _go_there(where: Dictionary) -> void:
+	var kind := str(where.get("kind", ""))
+	if kind == "end_year":
+		if _in_urbs and urbs != null:
+			urbs.hud.ask_end_year()
+		elif hud != null and hud.can_end_turn():
+			hud.request_end_turn()
+	elif kind == "place":
+		if not _in_urbs:
+			await _enter_urbs()
+		if _in_urbs and urbs != null:
+			_g1_urbs_focus(where)
+	elif kind == "province":
+		if _in_urbs:
+			await _leave_urbs()
+		_g1_fly_to_province(str(where.get("province_id", "")))
+
+
+# --- G1 play: STUB for the city agent's urbs.focus(where) - the integrator replaces this block --
+## Fly to a place in Rome. Until urbs.gd has focus(where), the F2 fly_to_place does the flying.
+func _g1_urbs_focus(where: Dictionary) -> void:
+	if urbs.has_method("focus"):
+		urbs.call("focus", where)
+	else:
+		urbs.fly_to_place(str(where.get("monument_id", "")))
+# --- G1 play: end of the STUB -----------------------------------------------------------------
+
+
+## The map camera flies to a province and selects it (as the Cities screen's buttons do).
+func _g1_fly_to_province(province_id: String) -> void:
+	if earth == null:
+		return
+	for p in view.get("provinces", []):
+		if str(p["id"]) == province_id and p.get("latlon") != null:
+			rig.fly_to(earth.ground_at(p["latlon"][0], p["latlon"][1]), 160.0)
+			_select(province_id)
+			return
+
+
+## The player is at a place in Rome (its card or its inside): if an open objective names it,
+## send the engine the recorded `visit` action, once a turn.
+func _g1_arrived(monument_id: String) -> void:
+	var c: Variant = MissionHud.campaign_of(view)
+	if not (c is Dictionary):
+		return
+	var wanted := false
+	for o in c.get("objectives", []):
+		if str(o.get("state", "")) == "open" and o.get("where") is Dictionary and str(o["where"].get("monument_id", "")) == monument_id:
+			wanted = true
+	var key := "%s|%s" % [view.get("turn", 0), monument_id]
+	if not wanted or _g1_visited.has(key):
+		return
+	_g1_visited[key] = true
+	if MissionHud.fixture != null:
+		_g1_fixture_visit(monument_id)
+		return
+	if bridge.busy:
+		return
+	var reply: Variant = bridge.request("act", {"action": {"kind": "visit", "monument_id": monument_id}})
+	if reply is Dictionary and bool(reply.get("accepted", false)) and reply.get("view") is Dictionary:
+		view = reply["view"]
+		hud.show_view(view)
+		if urbs != null:
+			urbs.set_play_view(view)
+
+
+## --campaign-fixture only: what the engine would answer to a visit (the first open objective at
+## that place is done, its Glory paid, the next one current), so the flow can be tried by hand.
+func _g1_fixture_visit(monument_id: String) -> void:
+	var c: Dictionary = MissionHud.fixture
+	var popups: Array = []
+	for o in c.get("objectives", []):
+		if str(o.get("state", "")) == "open" and o.get("where") is Dictionary and str(o["where"].get("monument_id", "")) == monument_id:
+			o["state"] = "done"
+			var glory := int(o.get("reward", {}).get("glory", 0))
+			c["glory"]["value"] = int(c["glory"]["value"]) + glory
+			c["glory"]["change"] = glory
+			c["glory"]["why"] = [{"text": str(o["text"]), "delta": glory}]
+			popups.append({"text": "%+d Glory: %s" % [glory, str(o["text"]).to_lower()], "glory": glory, "liberty": 0})
+			break
+	c["popups"] = popups
+	for o in c.get("objectives", []):
+		if str(o.get("state", "")) == "open":
+			c["current"] = o["id"]
+			break
+
+
+## End Turn on the map: first the warning when an open objective's deadline is this year.
+func _g1_end_turn() -> void:
+	var due: Array = mission.due_objectives() if mission != null else []
+	if due.is_empty() or _g1_warned == int(view.get("turn", 0)):
+		_on_end_turn()
+		return
+	_g1_warned = int(view.get("turn", 0))
+	mission.warn_end_year(due, _on_end_turn)
+
+
+## End year in Rome (after the city's own confirm): the same warning first.
+func _g1_urbs_end_year() -> void:
+	var due: Array = mission.due_objectives() if mission != null else []
+	if due.is_empty() or _g1_warned == int(view.get("turn", 0)):
+		urbs.end_year()
+		return
+	_g1_warned = int(view.get("turn", 0))
+	mission.warn_end_year(due, urbs.end_year)
+
+
+## The act result card's button: the engine's ack_outcome moves on to the next act.
+func _g1_ack_outcome(_outcome: Dictionary) -> void:
+	if MissionHud.fixture != null or bridge.busy:
+		return
+	var reply: Variant = bridge.request("ack_outcome")
+	if not (reply is Dictionary):
+		return
+	var next: Variant = reply.get("view", reply)
+	if next is Dictionary and (next as Dictionary).has("provinces"):
+		view = next
+		_apply_turn_map()
+		hud.show_view(view)
+		if _in_urbs and urbs != null:
+			urbs.set_play_view(view)
+
+
+## The tracker hides while the turn plays out on the map, a full screen or the menu is open,
+## or the city's moments play.
+func _g1_covered() -> bool:
+	if menus != null:
+		return true
+	if _in_urbs:
+		return urbs != null and (urbs.hud.watching() or urbs.moments.busy)
+	return _replay != null or (game_menu != null and game_menu.is_open()) or (hud != null and (hud.notebook.is_open() or hud.cities.is_open()))
+
+
+## --mission=...: one of the campaign's cards or popups, from the fixture's `demo` (screenshots).
+func _g1_demo(kind: String) -> void:
+	var c: Variant = MissionHud.campaign_of(view)
+	if not (c is Dictionary):
+		return
+	if MissionHud.fixture_file.is_empty():
+		MissionHud.load_fixture("campaign")
+		MissionHud.fixture = null
+	var demo: Dictionary = MissionHud.fixture_file.get("demo", {})
+	match kind:
+		"intro":
+			mission.show_intro(c)
+		"popup":
+			mission.show_popups(demo.get("popups", []))
+		"fanfare":
+			mission.show_fanfare(c["objectives"][0])
+		"act_won", "act_lost", "won", "lost":
+			mission.show_outcome(demo[kind], c)
+		"warn":
+			var due := mission.due_objectives()
+			if due.is_empty():
+				for o in c.get("objectives", []):
+					if o.get("deadline") != null and str(o.get("state", "")) == "open":
+						due = [o]
+						break
+			mission.warn_end_year(due, _on_end_turn)
+
+
+## --go=N: press Go there on an objective (0 = the current one) (screenshots of the flight).
+func _g1_demo_go(index: int) -> void:
+	var c: Variant = MissionHud.campaign_of(view)
+	if not (c is Dictionary):
+		return
+	var list: Array = c.get("objectives", [])
+	var pick: Dictionary = {}
+	if index == 0:
+		for o in list:
+			if str(o.get("id", "")) == str(c.get("current", "")):
+				pick = o
+	elif index <= list.size():
+		pick = list[index - 1]
+	if pick.get("where") is Dictionary:
+		await _go_there(pick["where"])
+# --- G1 play (end) ----------------------------------------------------------------------------
 
 
 func _exit_tree() -> void:

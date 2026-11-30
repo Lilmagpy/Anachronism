@@ -2,12 +2,19 @@
 ##
 ## The player always plays Rome (D-286). The picker shows one Roman-styled card per Rome
 ## scenario the engine lists (year, title, pitch); pick a year, then BEGIN.
+##
+## G1 play (D-307): the title says in one sentence what the game is, then offers Continue, New
+## campaign (act I, 509 BC), Acts (the six acts; locked ones greyed until the act before is
+## finished, from the server's campaign_unlocked) and Free play (the year picker, no objectives).
 class_name Menus
 extends CanvasLayer
 
 signal start_requested(scenario_id: String, civ_id: String, difficulty: String, chronicle: bool)
 signal quit_requested
 signal continue_requested   ## resume the autosaved game
+# --- G1 play (begin)
+signal campaign_requested(act_id: String)   ## start the campaign at this act
+# --- G1 play (end)
 
 var catalog: Array = []        ## real-map scenarios from the engine's "scenarios" command
 var scenario: Dictionary = {}
@@ -25,6 +32,12 @@ func _ready() -> void:
 var can_continue := false   ## an autosaved game exists
 var difficulty := "normal"  ## chosen in the picker; kept while browsing moments
 var chronicle := true   ## follow history in chapters (D-120), where the state has them
+# --- G1 play (begin)
+var acts: Array = []          ## the campaign's acts [{id, n, title, from, to, question}], from main.gd
+var unlocked: Array = ["act1"]   ## the acts the player may start at (the server's campaign_unlocked)
+const PITCH := "Rome's Republic lasted 482 years, then one man took it. Guide it from 509 BC and keep it free."
+const HOW := "Win Glory for Rome, keep its Liberty above zero, and reach 27 BC still a Republic."
+# --- G1 play (end)
 
 
 func show_title() -> void:
@@ -43,26 +56,40 @@ func show_title() -> void:
 	var title := UiStyle.headline("MERITUS", 96, UiStyle.GOLD)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
-	var tagline := UiStyle.headline("Guide Rome, 509 to 27 BC, with ideas ahead of their time", 26, UiStyle.CREAM)
+	# --- G1 play (begin): what the game is, in one sentence, then how you win
+	var tagline := UiStyle.headline(PITCH, 26, UiStyle.CREAM)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	tagline.custom_minimum_size.x = 1100
 	column.add_child(tagline)
+	var how := UiStyle.headline(HOW, 19, UiStyle.GOLD)
+	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(how)
+	# --- G1 play (end)
 	# which build this is, so old downloads can be told from new ones (written by package.sh)
 	var stamp := FileAccess.get_file_as_string("res://engine_src/VERSION").strip_edges()
-	var version := UiStyle.headline(stamp if stamp != "" else "Development build", 20, Color(0.85, 0.80, 0.70))
+	var version := UiStyle.headline(stamp if stamp != "" else "Development build", 16, Color(0.85, 0.80, 0.70))
 	version.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(version)
 	var gap := Control.new()
-	gap.custom_minimum_size.y = 40
+	gap.custom_minimum_size.y = 26
 	column.add_child(gap)
-	var entries := [["NEW GAME", show_disclaimer, UiStyle.GOLD], ["QUIT", func(): quit_requested.emit(), Color(0.85, 0.80, 0.70)]]
+	# --- G1 play (begin): Continue / New campaign / Acts / Free play / Quit
+	var entries := [["NEW CAMPAIGN", func(): show_disclaimer(func(): campaign_requested.emit("act1")), UiStyle.GOLD,
+			"Start the story at the birth of the Republic, 509 BC: six acts, each with its objectives"],
+		["ACTS", show_acts, Color(0.93, 0.84, 0.62), "Start at any act you have unlocked by finishing the one before"],
+		["FREE PLAY", func(): show_disclaimer(show_picker), Color(0.93, 0.84, 0.62), "Pick any year and play Rome as you like: no objectives, no score"],
+		["QUIT", func(): quit_requested.emit(), Color(0.85, 0.80, 0.70), ""]]
 	if can_continue:
-		entries.push_front(["CONTINUE", func(): continue_requested.emit(), UiStyle.GOLD])
+		entries.push_front(["CONTINUE", func(): continue_requested.emit(), UiStyle.GOLD, "Resume the game you were playing"])
 	for entry in entries:
-		var button := UiStyle.big_button(entry[0], 30, entry[2])
-		button.custom_minimum_size = Vector2(340, 70)
+		var button := UiStyle.big_button(entry[0], 28, entry[2])
+		button.custom_minimum_size = Vector2(360, 62)
 		button.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+		button.tooltip_text = entry[3]
 		button.pressed.connect(entry[1])
 		column.add_child(button)
+	# --- G1 play (end)
 	_root.add_child(column)
 	var credit := UiStyle.label("Map: Mapzen Terrain Tiles · NASA Blue Marble · Natural Earth   ·   Models: Kenney (CC0)   ·   Heraldry: game-icons.net by Lorc, Delapouite and others (CC BY 3.0)", 13, Color(1, 1, 1, 0.7))
 	credit.set_anchors_preset(Control.PRESET_BOTTOM_LEFT)
@@ -72,8 +99,9 @@ func show_title() -> void:
 	_root.add_child(credit)
 
 
-## Before play (brief §8): this is a good-faith simulation, not a re-enactment.
-func show_disclaimer() -> void:
+## Before play (brief §8): this is a good-faith simulation, not a re-enactment. `then` is what
+## I UNDERSTAND opens (the year picker; G1 play: or the campaign).
+func show_disclaimer(then: Callable = Callable()) -> void:   # G1 play: `then`
 	_clear()
 	var shade := ColorRect.new()
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -101,7 +129,11 @@ func show_disclaimer() -> void:
 	row.add_child(push)
 	var go := UiStyle.big_button("I UNDERSTAND", 26)
 	go.custom_minimum_size = Vector2(300, 64)
-	go.pressed.connect(func(): show_picker())
+	go.pressed.connect(func():   # G1 play: `then`
+		if then.is_valid():
+			then.call()
+		else:
+			show_picker())
 	row.add_child(go)
 	column.add_child(row)
 	card.add_child(column)
@@ -170,9 +202,12 @@ func _draw_picker() -> void:
 	spqr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(spqr)
 	column.add_child(_gold_rule())
-	var ask := UiStyle.headline("CHOOSE THE YEAR OF ROME", 30, UiStyle.CREAM)
+	var ask := UiStyle.headline("FREE PLAY  ·  CHOOSE THE YEAR OF ROME", 30, UiStyle.CREAM)   # G1 play: Free play
 	ask.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(ask)
+	var free := UiStyle.headline("No objectives and no score: Rome is yours to play as you like. For the story with goals, choose New campaign.", 17, Color(0.98, 0.90, 0.62))   # G1 play
+	free.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(free)
 	# one card per Rome scenario, side by side; scrolls sideways when there are many
 	var scroll := ScrollContainer.new()
 	scroll.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -326,6 +361,104 @@ func _picker_footer() -> Control:
 
 func _begin() -> void:
 	start_requested.emit(str(scenario["id"]), ROME, difficulty, chronicle and int(civ.get("chronicle", 0)) > 0)
+
+
+# --- G1 play (begin): the six acts ----------------------------------------------------------
+
+## The campaign's acts side by side; an unlocked one starts there, a locked one says which act
+## to finish first.
+func show_acts() -> void:
+	_clear()
+	var back := ColorRect.new()
+	back.set_anchors_preset(Control.PRESET_FULL_RECT)
+	back.color = SENATE_RED_DARK
+	_root.add_child(back)
+	var frame := MarginContainer.new()
+	frame.set_anchors_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		frame.add_theme_constant_override("margin_" + side, 40)
+	frame.add_theme_constant_override("margin_top", 22)
+	frame.add_theme_constant_override("margin_bottom", 24)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 10)
+	frame.add_child(column)
+	_root.add_child(frame)
+	var spqr := UiStyle.headline("S · P · Q · R", 56, UiStyle.GOLD)
+	spqr.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(spqr)
+	column.add_child(_gold_rule())
+	var ask := UiStyle.headline("THE CAMPAIGN IN SIX ACTS", 30, UiStyle.CREAM)
+	ask.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(ask)
+	var note := UiStyle.headline(PITCH + " Finish an act to unlock starting at the next.", 17, Color(0.98, 0.90, 0.62))
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	column.add_child(note)
+	var cards := HBoxContainer.new()
+	cards.add_theme_constant_override("separation", 14)
+	cards.alignment = BoxContainer.ALIGNMENT_CENTER
+	cards.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	var room := get_viewport().get_visible_rect().size.x - 80.0 - 14.0 * maxf(acts.size() - 1, 0)
+	var width := clampf(floorf(room / maxf(acts.size(), 1)), 170.0, 300.0)
+	for i in acts.size():
+		var holder := CenterContainer.new()
+		holder.add_child(_act_card(acts[i], i, width))
+		cards.add_child(holder)
+	column.add_child(cards)
+	column.add_child(_gold_rule())
+	var row := HBoxContainer.new()
+	var back_button := UiStyle.big_button("BACK", 20, Color(0.85, 0.80, 0.70))
+	back_button.pressed.connect(show_title)
+	row.add_child(back_button)
+	column.add_child(row)
+
+
+func _act_card(act: Dictionary, index: int, width: float) -> Control:
+	var id := str(act.get("id", ""))
+	var open := unlocked.has(id) or index == 0
+	var card := PanelContainer.new()
+	card.custom_minimum_size = Vector2(width, 470)
+	var fill := Color(0.42, 0.07, 0.08) if open else Color(0.20, 0.10, 0.10)
+	var box := UiStyle.panel(fill, UiStyle.GOLD if open else Color(0.40, 0.32, 0.26), 8)
+	box.set_border_width_all(3 if open else 2)
+	box.set_content_margin_all(16)
+	card.add_theme_stylebox_override("panel", box)
+	var body := VBoxContainer.new()
+	body.add_theme_constant_override("separation", 8)
+	card.add_child(body)
+	var faded := Color(0.62, 0.56, 0.50)
+	var numeral := UiStyle.headline("ACT %s" % MissionHud.roman(int(act.get("n", index + 1))), 40 if width >= 230 else 32, UiStyle.GOLD if open else faded)
+	numeral.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(numeral)
+	var years := UiStyle.label("%s – %s" % [GameHud.year_text(int(act.get("from", 0))), GameHud.year_text(int(act.get("to", 0)))], 16, UiStyle.CREAM if open else faded, "body", 900)
+	years.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(years)
+	body.add_child(_gold_rule())
+	var title := UiStyle.label(str(act.get("title", "")).to_upper(), 18 if width >= 230 else 15, UiStyle.CREAM if open else faded, "title", 900)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	title.custom_minimum_size.x = width - 36.0
+	body.add_child(title)
+	var question := UiStyle.wrapped(str(act.get("question", "")), 15 if width >= 230 else 13, Color(0.98, 0.90, 0.62) if open else faded, width - 36.0)
+	question.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	body.add_child(question)
+	var push := Control.new()
+	push.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	body.add_child(push)
+	if open:
+		var play := UiStyle.big_button("PLAY  ▸", 20)
+		play.tooltip_text = "Start the campaign at Act %s, %s" % [MissionHud.roman(int(act.get("n", index + 1))), GameHud.year_text(int(act.get("from", 0)))]
+		play.pressed.connect(func(): show_disclaimer(func(): campaign_requested.emit(id)))
+		body.add_child(play)
+	else:
+		var lock := UiStyle.label("LOCKED", 16, faded, "title", 900)
+		lock.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(lock)
+		var why := UiStyle.wrapped("Finish Act %s to unlock" % MissionHud.roman(int(act.get("n", index + 1)) - 1), 14, faded, width - 36.0)
+		why.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		body.add_child(why)
+	return card
+# --- G1 play (end) ----------------------------------------------------------------------------
 
 
 func _clear() -> void:
