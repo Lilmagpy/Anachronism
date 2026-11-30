@@ -1,7 +1,9 @@
 # Anachronism — Plan
 
 **Current phase:** Phase 2 — 3D world (Godot) on the Phase 1 engine (branch `claude/phase-2-3d`).
-**Next action:** the owner plays the new build (a year played from inside Rome). Done since
+**Next action:** G1 (D-307, `docs/plans/briefs/g1_purpose.md`): the game's purpose — save the
+Republic in one guided campaign of six acts, a mission tracker, place markers, no world edge,
+one Rome from map to city. Then the owner plays it. Before that: the owner played the new build (a year played from inside Rome). Done since
 2026-11-01: F1 (the Fasti 509-27, 160 families, 148 people, the Senate; allies, colonies,
 provinces; religion, land, grain, coin, debt, the army's eras; Roman ideas and ideas in the
 city; the client playthrough) and F2 (the city audit: nothing missing or misplaced against

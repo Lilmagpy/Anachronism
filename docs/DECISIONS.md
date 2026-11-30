@@ -2986,3 +2986,24 @@ The owner asked for a Windows version. Nobody on the project has a PC to hand.
   the app job now fetches the full history.
 - **Not proved**: speed on a real graphics card, sound (the runner has no audio device), and
   play by a person on Windows.
+
+## D-307 The game's purpose: save the Republic, in one guided campaign (G1) — OWNER (2026-11-30)
+The owner played the builds and found no point to the game: no goal, no way to win, nothing
+saying what to do next, a city where no building looks more important than another, a map
+Rome (a black toy town) that has nothing to do with the walk-in Rome, and a city cut off at a
+jagged square edge over a grey void. Asked to choose, the owner picked:
+- **The goal: save the Republic.** Rome's **Glory** is the score; **Liberty** (0-100) is the
+  Republic's health. Liberty 0 (one man takes Rome) or Rome taken and held loses the game.
+  Reaching 27 BC with Liberty above 0 wins, graded Bronze (Glory at or above history's par),
+  Silver (and no civil war) or Gold (and Rome holds the Mediterranean's coasts). History
+  itself loses: that is the hook.
+- **One guided campaign in six acts** from 509 BC (509, 390, 340, 264, 133, 49), each a
+  mission list with a deadline, objectives that name a place and a Go there button, and an
+  act result; finished acts unlock direct starts. Free Play stays, without objectives.
+- Replaces D-015's victory (population, trade and culture shares), which belonged to the
+  retired multi-civ game.
+- **Delegated with it:** a failed act costs Glory and Liberty but does not end the game (the
+  owner wants direction, not a restart loop); every place with an action or an objective gets
+  a marker and nothing else does; the city's ground runs to a hazy horizon; the map's Rome
+  becomes a clean marker with a continuous descent into the city. Design and contract:
+  `docs/plans/briefs/g1_purpose.md`.
