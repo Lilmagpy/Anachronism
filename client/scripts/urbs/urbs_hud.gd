@@ -27,7 +27,7 @@ signal place_chosen(id: String)                              # F2 play: a row of
 signal idea_sent(text: String, context: String)              # F2 play: the idea box of a place
 
 const HINTS := {
-	UrbsCamera.Mode.CITY: "Scroll to zoom in · drag to move · right-drag to turn · click a marker or a building · [ ]: next place · L: Rome this year · Enter: end the year",   # G1 city: the markers and [ ]
+	UrbsCamera.Mode.CITY: "Scroll: zoom · drag: move · right-drag: turn · click a marker or a building · [ ]: next place · L: this year · Enter: end the year",   # G1 city: the markers and [ ]
 	UrbsCamera.Mode.STREET: "WASD to walk · shift to run · right-drag to look · scroll to rise or sink · Esc to rise out",
 	UrbsCamera.Mode.INSIDE: "WASD to walk · right-drag to look · 1-9 then Enter: act here · Esc to go back out",
 }

@@ -10,6 +10,7 @@
 ##   any pose may set "life": false to skip ticking the street life before the shot (faster)
 ##   {"kind": "street", "x": 0, "z": 0, "yaw": 90}        eye height, compass bearing in degrees
 ##   {"kind": "air", "x": 0, "z": 0, "h": 120, "yaw": 0, "pitch": -35}   a low aerial
+##   G1 city: {"kind": "city", "x": 0, "z": 0, "dist": 4600, "yaw": 90, "pitch": -20}   the city view
 ##   optional "name" (file name) and "pitch" for street views.
 ## Each shot: camera placed, the chunks around it built at once, street life ticked, a few frames
 ## rendered, the picture saved as <dir>/<name>.png, and a line "SWEEP <name> x z" printed.
@@ -117,9 +118,22 @@ static func run(urbs: Node3D, tree: SceneTree, poses_path: String, out_dir: Stri
 				urbs.cam.snap_street(Vector3(x, 0, z), yaw, h, deg_to_rad(float(d.get("pitch", -35.0))))
 				if name == "":
 					name = "a_%d_%d_%d" % [int(x), int(z), int(d.get("yaw", 0))]
+			"city":   # G1 city: the city view, {"x", "z", "dist", "yaw", "pitch"} (pitch within the player's tilt)
+				var x := float(d.get("x", 0.0))
+				var z := float(d.get("z", 0.0))
+				urbs.cam.snap_city(Vector3(x, 0, z), float(d.get("dist", 1500.0)), -deg_to_rad(float(d.get("yaw", 0.0))))
+				if d.has("pitch"):
+					urbs.cam.set_city_pitch(deg_to_rad(float(d["pitch"])))
+				if name == "":
+					name = "c_%d_%d_%d" % [int(x), int(z), int(d.get("yaw", 0))]
 			_:
 				continue
-		if kind != "inside":   # F3 monuments: the city is hidden inside
+		if kind == "city":   # G1 city: the chunks as the city view loads them
+			urbs.chunks.focus_on(urbs.cam.focus(), true)
+			urbs.fill.sync_chunks = true
+			urbs.chunks.load_all_now()
+			urbs.fill.sync_chunks = false
+		elif kind != "inside":   # F3 monuments: the city is hidden inside
 			urbs.chunks.focus_on(urbs.cam.focus(), false)
 			urbs.fill.sync_chunks = true
 			urbs.chunks.load_all_now()
