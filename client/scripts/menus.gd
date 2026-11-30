@@ -325,7 +325,7 @@ func _picker_footer() -> Control:
 	if chapters > 0:
 		# chronicle mode: live through the real history, chapter by chapter, and try to outdo it
 		for follow in [true, false]:
-			var label := ("FOLLOW HISTORY · %d chapters" % chapters) if follow else "FREE PLAY"
+			var label := ("FOLLOW HISTORY · %d chapters" % chapters) if follow else "NO CHAPTERS"   # G1 play: the screen itself is Free play
 			var way := UiStyle.big_button(label, 16, UiStyle.GOLD if chronicle == follow else Color(0.85, 0.80, 0.70))
 			way.custom_minimum_size = Vector2(260, 44)
 			way.tooltip_text = ("Live through what really happened, chapter by chapter. Your goal is not to win but to outdo history." if follow

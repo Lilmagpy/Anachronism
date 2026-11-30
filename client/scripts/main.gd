@@ -875,8 +875,9 @@ func _process(delta: float) -> void:
 	# arriving at an objective's place in Rome tells the engine (the recorded `visit` action)
 	if mission != null:
 		mission.place = "city" if _in_urbs else "map"
-		if hud != null:
+		if hud != null and absf(hud.top_reserve - mission.tracker_bottom()) > 0.5:
 			hud.top_reserve = mission.tracker_bottom()
+			hud.call("_fit_card")   # the province card stays under the tracker
 		if _in_urbs and urbs != null and not _urbs_busy:
 			var here: String = urbs.interior_id if urbs.interior_id != "" else urbs.selected
 			if here != _g1_here:
@@ -1361,6 +1362,8 @@ func _g1_demo(kind: String) -> void:
 
 ## --go=N: press Go there on an objective (0 = the current one) (screenshots of the flight).
 func _g1_demo_go(index: int) -> void:
+	while options.has("urbs") and not _in_urbs:   # with --urbs: from the city, once it is open
+		await get_tree().process_frame
 	var c: Variant = MissionHud.campaign_of(view)
 	if not (c is Dictionary):
 		return

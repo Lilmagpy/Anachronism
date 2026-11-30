@@ -600,8 +600,7 @@ func _modal_frame(width: float, build: Callable) -> void:
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.color = Color(0.05, 0.03, 0.02, 0.62)
 	shade.mouse_filter = Control.MOUSE_FILTER_STOP
-	_card_root.add_child(shade)
-	_card_root.move_child(_popups, -1)
+	_card_root.add_child(shade)   # above the popups, which wait dimmed under it
 	var centre := CenterContainer.new()
 	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	shade.add_child(centre)
