@@ -130,7 +130,7 @@ func _process(delta: float) -> void:
 		for row in _liberty_rows:
 			if is_instance_valid(row):
 				(row as Control).modulate = Color(1.0, 0.55 + 0.45 * s, 0.55 + 0.45 * s)
-	_popups.position = Vector2(_panel.position.x + WIDTH + 14.0, _panel.position.y + 6.0) if place == "map" else Vector2(16.0, 70.0)
+	_popups.position = Vector2(_panel.position.x + WIDTH + 14.0, _panel.position.y + 90.0) if place == "map" else Vector2(_panel.position.x + WIDTH + 30.0, _panel.position.y + 40.0)
 
 
 ## Where the tracker sits: on the map top left under the top bar; in the city bottom left (the
@@ -181,30 +181,37 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 	_liberty_rows = []
 	var act: Dictionary = c.get("act", {})
 	var year := int(view.get("year", act.get("from", 0)))
-	# the act and its years left; the header folds the tracker
+	# the act and its years left, then its title; the title folds the tracker
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 6)
+	var which := UiStyle.label("ACT %s OF %s  ·  %s – %s" % [roman(int(act.get("n", 1))), roman(int(act.get("of", 6))),
+		GameHud.year_text(int(act.get("from", 0))), GameHud.year_text(int(act.get("to", 0)))], 12, UiStyle.GOLD_DARK, "body", 900)
+	which.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(which)
+	var left := int(act.get("years_left", 0))
+	var years := UiStyle.label("%d year%s left" % [left, "" if left == 1 else "s"], 13, UiStyle.RED if left <= 5 else UiStyle.INK_SOFT, "body", 900)
+	years.tooltip_text = "The act ends in %s: its main objectives must be done by then." % GameHud.year_text(int(act.get("to", 0)))
+	years.mouse_filter = Control.MOUSE_FILTER_STOP
+	head.add_child(years)
+	_body.add_child(head)
 	var title := Button.new()
 	title.flat = true
 	title.focus_mode = Control.FOCUS_NONE
 	title.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.text = "ACT %s · %s  %s" % [roman(int(act.get("n", 1))), str(act.get("title", "")).to_upper(), "▸" if _folded else "▾"]
+	title.text = "%s  %s" % [str(act.get("title", "")), "▸" if _folded else "▾"]
 	title.add_theme_font_override("font", UiStyle.font("title", 900))
-	title.add_theme_font_size_override("font_size", 14)
+	title.add_theme_font_size_override("font_size", 19)
 	title.add_theme_color_override("font_color", UiStyle.RED)
 	title.add_theme_color_override("font_hover_color", UiStyle.RED.lightened(0.2))
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.add_theme_color_override("font_pressed_color", UiStyle.RED)
+	for state in ["normal", "hover", "pressed", "focus"]:
+		var flat := StyleBoxEmpty.new()
+		title.add_theme_stylebox_override(state, flat)
 	title.clip_text = true
-	title.tooltip_text = "Act %s of %d, %s to %s. Press to fold or unfold the objectives." % [roman(int(act.get("n", 1))), int(act.get("of", 6)),
-		GameHud.year_text(int(act.get("from", 0))), GameHud.year_text(int(act.get("to", 0)))]
+	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.tooltip_text = "Your mission in Act %s. Press to fold or unfold the objectives." % roman(int(act.get("n", 1)))
 	title.pressed.connect(func() -> void: _folded = not _folded)
-	head.add_child(title)
-	var left := int(act.get("years_left", 0))
-	var years := UiStyle.label("%d year%s left" % [left, "" if left == 1 else "s"], 13, UiStyle.INK_SOFT, "body", 800)
-	years.tooltip_text = "The act ends in %s." % GameHud.year_text(int(act.get("to", 0)))
-	years.mouse_filter = Control.MOUSE_FILTER_STOP
-	head.add_child(years)
-	_body.add_child(head)
+	_body.add_child(title)
 	_body.add_child(_glory_row(c.get("glory", {})))
 	var liberty := _liberty_row(c.get("liberty", {}))
 	_body.add_child(liberty)
@@ -237,9 +244,17 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 	fold.add_theme_color_override("font_hover_color", UiStyle.INK)
 	fold.pressed.connect(func() -> void: _others_open = not _others_open)
 	_body.add_child(fold)
-	if _others_open:
+	if _others_open:   # a long list scrolls rather than run under the panels below
+		var scroll := ScrollContainer.new()
+		scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+		var rows := VBoxContainer.new()
+		rows.add_theme_constant_override("separation", 2)
+		rows.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		for o in others:
-			_body.add_child(_other_row(o, year))
+			rows.add_child(_other_row(o, year))
+		scroll.add_child(rows)
+		scroll.custom_minimum_size.y = minf(others.size() * 30.0, 190.0 if place == "map" else 150.0)
+		_body.add_child(scroll)
 
 
 ## Glory, the score: a bar against history's par, the value, and the last change and why.
@@ -409,7 +424,7 @@ func _other_row(o: Dictionary, year: int) -> Control:
 	text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	text.custom_minimum_size.x = 120
 	row.add_child(text)
-	var right: String = _deadline_text(o, year) if state == "open" else str({"done": "done", "failed": "failed"}.get(state, ""))
+	var right: String = (("by " + GameHud.year_text(int(o["deadline"]))) if o.get("deadline") != null else "") if state == "open" else str({"done": "done", "failed": "failed"}.get(state, ""))
 	if str(o.get("kind", "")) == "bonus" and state == "open":
 		right = ("bonus · " + right) if right != "" else "bonus"
 	var when := UiStyle.label(right, 12, BAD if state == "open" and _due_soon(o, year) else UiStyle.INK_SOFT, "body", 800)
@@ -419,7 +434,7 @@ func _other_row(o: Dictionary, year: int) -> Control:
 		go.text = "▸"
 		go.custom_minimum_size = Vector2(30, 26)
 		row.add_child(go)
-	row.tooltip_text = "%s (%s)%s%s" % [str(o.get("text", "")), _kind_name(o).to_lower(),
+	row.tooltip_text = "%s (%s%s)%s%s" % [str(o.get("text", "")), _kind_name(o).to_lower(), (", " + _deadline_text(o, year)) if state == "open" and o.get("deadline") != null else "",
 		("\n" + str(o["how"])) if str(o.get("how", "")) != "" else "", "\n" + _reward_text(o.get("reward", {}))]
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	return row
@@ -491,7 +506,7 @@ func _notice(c: Dictionary, view: Dictionary) -> void:
 		_states[id] = state
 	var popups: Array = c.get("popups", [])
 	var pkey := "%s|%s" % [view.get("turn", ""), JSON.stringify(popups)]
-	if not popups.is_empty() and pkey != _seen_popups and not quiet:
+	if not popups.is_empty() and pkey != _seen_popups:
 		show_popups(popups)
 	_seen_popups = pkey
 	var outcome: Variant = c.get("outcome")
@@ -743,7 +758,9 @@ func show_outcome(outcome: Dictionary, c: Dictionary) -> void:
 			var state := str(o.get("state", "open"))
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 8)
-			line.add_child(UiStyle.label({"done": "✓", "failed": "✗"}.get(state, "○"), 17, {"done": GOOD, "failed": BAD}.get(state, UiStyle.INK_SOFT), "body", 900))
+			var mark := UiStyle.label({"done": "✓", "failed": "✗"}.get(state, "○"), 17, {"done": GOOD, "failed": BAD}.get(state, UiStyle.INK_SOFT), "body", 900)
+			mark.custom_minimum_size.x = 20
+			line.add_child(mark)
 			var words := UiStyle.label(str(o.get("text", "")), 16, UiStyle.INK, "body", 700)
 			words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			line.add_child(words)

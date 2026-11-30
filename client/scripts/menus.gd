@@ -36,6 +36,7 @@ var chronicle := true   ## follow history in chapters (D-120), where the state h
 var acts: Array = []          ## the campaign's acts [{id, n, title, from, to, question}], from main.gd
 var unlocked: Array = ["act1"]   ## the acts the player may start at (the server's campaign_unlocked)
 const PITCH := "Rome's Republic lasted 482 years, then one man took it. Guide it from 509 BC and keep it free."
+const PITCH_LINES := "Rome's Republic lasted 482 years, then one man took it.\nGuide it from 509 BC and keep it free."
 const HOW := "Win Glory for Rome, keep its Liberty above zero, and reach 27 BC still a Republic."
 # --- G1 play (end)
 
@@ -57,10 +58,8 @@ func show_title() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(title)
 	# --- G1 play (begin): what the game is, in one sentence, then how you win
-	var tagline := UiStyle.headline(PITCH, 26, UiStyle.CREAM)
+	var tagline := UiStyle.headline(PITCH_LINES, 28, UiStyle.CREAM)
 	tagline.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	tagline.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	tagline.custom_minimum_size.x = 1100
 	column.add_child(tagline)
 	var how := UiStyle.headline(HOW, 19, UiStyle.GOLD)
 	how.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -417,7 +416,7 @@ func _act_card(act: Dictionary, index: int, width: float) -> Control:
 	var id := str(act.get("id", ""))
 	var open := unlocked.has(id) or index == 0
 	var card := PanelContainer.new()
-	card.custom_minimum_size = Vector2(width, 470)
+	card.custom_minimum_size = Vector2(width, 400)
 	var fill := Color(0.42, 0.07, 0.08) if open else Color(0.20, 0.10, 0.10)
 	var box := UiStyle.panel(fill, UiStyle.GOLD if open else Color(0.40, 0.32, 0.26), 8)
 	box.set_border_width_all(3 if open else 2)

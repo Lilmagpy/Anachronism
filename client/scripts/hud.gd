@@ -687,8 +687,8 @@ func _fill_top_bar() -> void:
 	var consuls := _consul_text()   # Republic (D-286): the consuls stand where a ruler would
 	if consuls != "":
 		reign = consuls
-	if campaign is Dictionary:
-		reign = str(campaign.get("act", {}).get("title", "")) + ("  ·  " + reign if reign != "" else "")
+	if reign == "" and campaign is Dictionary:
+		reign = str(campaign.get("act", {}).get("title", ""))
 	elif reign == "":
 		reign = "Free play"
 	var reign_line := UiStyle.label(reign, 15, DIM, "body", 700)
