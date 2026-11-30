@@ -450,7 +450,7 @@ class Marker:
 		var c := Vector2(s, s) * 0.5
 		var r := s * 0.5
 		var t := Time.get_ticks_msec() / 1000.0
-		if arrow:
+		if arrow and arrow_dir != Vector2.ZERO:
 			# a gold arrow pointing off the screen, the place's disc behind it
 			var d := arrow_dir
 			var n := Vector2(-d.y, d.x)

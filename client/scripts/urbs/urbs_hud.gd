@@ -368,7 +368,7 @@ func _list_row(item: Dictionary, n: int) -> Control:
 	for state in fills:
 		var s := StyleBoxFlat.new()
 		s.set_corner_radius_all(7)
-		s.content_margin_left = 8
+		s.content_margin_left = 34   # G1 city: room for the place's marker (urbs_nav.gd)
 		s.content_margin_right = 44
 		s.content_margin_top = 3
 		s.content_margin_bottom = 3
@@ -389,6 +389,23 @@ func _list_row(item: Dictionary, n: int) -> Control:
 	count.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	b.add_child(count)
 	b.custom_minimum_size = Vector2(286, 30)
+	# --- G1 city (begin): the same role marker as floats over the building in the city
+	var role := str(UrbsNav.ROLE_OF.get(str(item.get("role", "")), "other"))
+	var mark := UrbsNav.Marker.new()
+	mark.role = role
+	mark.colour = UrbsNav.COLOURS.get(role, UrbsNav.COLOURS["other"])
+	var icon_name := str(UrbsNav.ICONS.get(role, ""))
+	if icon_name != "" and ResourceLoader.exists("res://assets/symbols/%s.svg" % icon_name):
+		mark.icon = load("res://assets/symbols/%s.svg" % icon_name)
+	mark.size_px = 22.0
+	mark.tip = Vector2(11.0, 22.0 * 1.35)
+	mark.arrow = true   # (no pin tail: the arrow drawing with no direction left out below)
+	mark.arrow_dir = Vector2.ZERO
+	mark.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	mark.position = Vector2(6, 4)
+	mark.size = Vector2(22, 22)
+	b.add_child(mark)
+	# --- G1 city (end)
 	var id := str(item.get("id", ""))
 	b.pressed.connect(func() -> void: place_chosen.emit(id))
 	return b
