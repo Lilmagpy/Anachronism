@@ -37,7 +37,7 @@ void sky() {
 		}
 	}
 	if (d.y < 0.0) {
-		col = mix(h * 0.92, ground.rgb, smoothstep(0.0, 0.1, -d.y));
+		col = mix(h * 1.0, ground.rgb, smoothstep(0.06, 0.3, -d.y));   // G1 city: below the horizon the far haze first (horizon.gd)
 	}
 	COLOR = col * energy;
 }

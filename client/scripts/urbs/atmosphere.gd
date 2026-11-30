@@ -190,6 +190,9 @@ func _tint_sky(sun_c: Color) -> void:
 	environment.ambient_light_color = ground_lit.lerp(Color(0.05, 0.06, 0.09), night)
 	environment.fog_light_color = horizon.lerp(Color(0.80, 0.84, 0.90), 0.2 * day_w)
 	environment.fog_light_energy = lerpf(1.0, 0.25, night)
+	# --- G1 city: the far country and the sea fade into the sky's own horizon colour (horizon.gd)
+	var sky_energy := lerpf(1.0, 0.85, low) * lerpf(1.0, 0.15, night)
+	UrbsHorizon.set_haze(horizon * (1.0 + 0.08 * lerpf(0.35, 0.6, day_w)) * sky_energy)
 
 
 ## Camera-dependent settings, every frame: the shadow cascades, where the haze begins, how wide

@@ -1204,9 +1204,22 @@ static func rural_at(x: float, z: float) -> float:
 	return lerpf(a, b, fz - j)
 
 
-## Ground height in metres a.s.l. at local (x, z); bilinear, clamped to the field's edge.
+## Ground height in metres a.s.l. at local (x, z); bilinear inside the field. G1 city: beyond the
+## field's square, the country carried on to the horizon (UrbsHorizon.far_height: the edge
+## settling into the Campagna, with the Tiber's valley), no longer the edge stretched outwards.
 static func height_at(x: float, z: float) -> float:
 	prepare()
+	if absf(x) > HALF_M or absf(z) > HALF_M:   # --- G1 city
+		return UrbsHorizon.far_height(x, z, _sample(_h, x, z))
+	return _sample(_h, x, z)
+
+
+## G1 city: height_at, but beyond the field with the river's channel widened by `slack` metres
+## (the far ground's coarse cells, UrbsHorizon, must never stand over the water).
+static func height_at_slack(x: float, z: float, slack: float) -> float:
+	prepare()
+	if absf(x) > HALF_M or absf(z) > HALF_M:
+		return UrbsHorizon.far_height(x, z, _sample(_h, x, z), slack)
 	return _sample(_h, x, z)
 
 
@@ -1215,6 +1228,8 @@ static func height_at(x: float, z: float) -> float:
 ## (i+1, j)-(i, j+1) diagonal, as _chunk_mesh does. (F3: the audit compares surfaces with this.)
 static func mesh_height_at(x: float, z: float, step := 1) -> float:
 	prepare()
+	if absf(x) > HALF_M or absf(z) > HALF_M:   # --- G1 city: beyond the field the chunks draw height_at (25 m quads)
+		return height_at(x, z)
 	var c := CELL_M * step
 	var nq := CELLS / step
 	var fx := clampf((x + HALF_M) / c, 0.0, nq - 0.0001)
@@ -1564,6 +1579,8 @@ static func _outer_mesh(rect: Rect2) -> ArrayMesh:
 
 ## F3: the Tiber carried on beyond the heightfield, over the cells of _outer_mesh below its level.
 static func _outer_water(rect: Rect2) -> ArrayMesh:
+	if rect.size.x > 0.0:
+		return null   # --- G1 city: the Tiber beyond the field is UrbsHorizon's one ribbon to the sea
 	var n := 10
 	var c := rect.size.x / n
 	var verts := PackedVector3Array()
@@ -1880,6 +1897,11 @@ uniform float map_n = 501.0;
 uniform float sky_fill = 0.0;   // F3: the twilight sky's light on the ground (set_sky_fill)
 const float GROUND_BOUNCE = 0.22;   // F3 round 3: bounce light in the shade (see EMISSION)
 uniform float day = 1.0;             // F3 round 3: how much sun there is to bounce (set_sky_fill)
+// --- G1 city (begin): the country beyond the field and the haze it fades into (UrbsHorizon)
+uniform vec4 haze_col : source_color = vec4(0.70, 0.78, 0.86, 1.0);
+uniform float far_begin = 15000.0;
+uniform float far_end = 70000.0;
+// --- G1 city (end)
 float hash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
 float vnoise(vec3 x) {
 	vec3 i = floor(x); vec3 f = fract(x);
@@ -1924,6 +1946,21 @@ vec4 farm(vec2 p) {
 	col *= 0.94 + 0.12 * ih(ia, ib, 6);
 	return vec4(col, hedge);
 }
+// G1 city: the Campagna beyond the field: meadow drifting from green to straw, farmland and
+// woods in patches with natural edges (domain-warped noise, never a grid), scrub and woods on
+// the hills. rgb an sRGB colour like the maps', a the farmland weight; `woods` how wooded.
+vec4 country(vec2 p, float y, out float woods) {
+	vec2 w = p + 520.0 * vec2(vnoise(vec3(p * 0.0007, 1.7)) - 0.5, vnoise(vec3(p * 0.0007, 9.3)) - 0.5);
+	float a = vnoise(vec3(w * 0.00045, 3.1)) * 0.65 + vnoise(vec3(w * 0.0016, 5.9)) * 0.35;
+	float b = vnoise(vec3(w * 0.0006, 7.7)) * 0.7 + vnoise(vec3(w * 0.0021, 2.3)) * 0.3;
+	float hill = smoothstep(110.0, 420.0, y);
+	woods = smoothstep(0.57, 0.65, b + hill * 0.3);
+	float farmw = smoothstep(0.44, 0.52, a) * (1.0 - hill) * (1.0 - woods);
+	vec3 col = mix(vec3(0.47, 0.50, 0.31), vec3(0.62, 0.58, 0.40), smoothstep(0.35, 0.72, vnoise(vec3(w * 0.0012, 4.4))));
+	col = mix(col, vec3(0.43, 0.45, 0.31), hill * 0.6);
+	col = mix(col, vec3(0.27, 0.32, 0.19), woods);
+	return vec4(col, farmw);
+}
 void fragment() {
 	vec3 N = normalize(wnorm);
 	float big = vnoise(wpos * 0.012);
@@ -1933,6 +1970,20 @@ void fragment() {
 	vec2 muv = ((wpos.xz + vec2(map_half)) / map_cell + 0.5) / map_n;
 	vec4 gc = texture(ground_col, muv);
 	vec4 wts = texture(ground_w, muv);
+	// --- G1 city (begin): beyond the field's square the maps hold only their edge, stretched
+	// outwards (streaks): the country takes over, settling in over 1.5 km
+	float outside = max(abs(wpos.x), abs(wpos.z)) - map_half;
+	float cw = smoothstep(-100.0, 400.0, outside);
+	if (cw > 0.0) {
+		float woods = 0.0;
+		vec4 cc = country(wpos.xz, wpos.y, woods);
+		float settle = smoothstep(0.0, 1500.0, outside) * cw;
+		gc = mix(gc, cc, settle);
+		wts = mix(wts, vec4(1.0, 0.0, 0.0, 0.0), settle);
+	}
+	float fp = length(fwidth(wpos.xz));          // metres a pixel covers
+	float detail = 1.0 - smoothstep(1.5, 7.0, fp);
+	// --- G1 city (end)
 	float rural = gc.a;
 	float wg = wts.x; float wm = wts.y; float wd = wts.z; float wgr = wts.w;
 	vec3 col = lin(gc.rgb) * (0.84 + 0.28 * (0.4 * big + 0.3 * mid + 0.3 * fine));
@@ -1952,7 +2003,11 @@ void fragment() {
 	if (rural > 0.01) {
 		vec4 fm = farm(wpos.xz);
 		vec3 fc = lin(fm.rgb) * (0.9 + 0.2 * (0.5 * mid + 0.5 * fine));
-		fc = mix(fc, lin(vec3(0.30, 0.33, 0.20)) * (0.85 + 0.3 * fine), fm.a);
+		// G1 city: the parcels a little less a chequerboard near, and from far off (where their
+		// furrows and hedges only alias into a pattern of diamonds) faded into the farmland's mean
+		vec3 fmean = lin(vec3(0.51, 0.49, 0.35)) * (0.9 + 0.2 * mid);
+		fc = mix(fmean, fc, mix(0.45, 0.8, detail));
+		fc = mix(fc, lin(vec3(0.30, 0.33, 0.20)) * (0.85 + 0.3 * fine), fm.a * detail);
 		// F3 round 3: a field is drawn as a field or not at all: at the farmland's faint edge
 		// (weight 0.3, the Campus north of the city) its parcels showed as straight-edged shading
 		// a few per cent apart, read as seams across open meadow; there it is meadow now
@@ -1972,6 +2027,10 @@ void fragment() {
 	// It lifts dark grass more than pale earth (pow 0.6) and follows the sun (`day`); the twilight
 	// fill lifts it more still (pow 0.4: the Campus meadows read near black at dusk with 0.6).
 	EMISSION = pow(col, vec3(0.6)) * GROUND_BOUNCE * day + pow(col, vec3(0.4)) * sky_fill;
+	// G1 city: the far country fades into the sky's horizon (no edge, ever)
+	float ff = smoothstep(far_begin, far_end, length(wpos - CAMERA_POSITION_WORLD));
+	ALBEDO = col * (1.0 - ff);
+	EMISSION = EMISSION * (1.0 - ff) + haze_col.rgb * ff;
 	ROUGHNESS = mix(1.0, 0.55, wm);
 	SPECULAR = mix(0.05, 0.3, wm);
 }
@@ -1988,4 +2047,5 @@ void fragment() {
 	_material.set_shader_parameter("map_n", float(MAP_N))
 	_material.set_shader_parameter("sky_fill", _sky_fill)
 	_material.set_shader_parameter("day", _day)
+	_material.set_shader_parameter("haze_col", UrbsHorizon.haze)   # G1 city
 	return _material

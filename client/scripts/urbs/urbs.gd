@@ -232,6 +232,7 @@ func _rebuild() -> void:
 	terrain.build(self)
 	var height := Callable(self, "height_at")
 	streets.build(self, year, height)
+	UrbsHorizon.build(self, year, streets)   # G1 city: the country to the horizon, no void
 	monuments.build(self, year, height)
 	anachronisms.build(self, city_view)   # F1 ideas: the player's works, before the houses fill in
 	fill.build(self, year, height)
@@ -281,6 +282,8 @@ func _apply_flags(flags: Dictionary) -> void:
 				_enter_interior_now(at)
 		_:
 			cam.snap_city(spot, height if height > 0.0 else 320.0, yaw if yaw_set else 0.3)
+			if flags.has("pitch"):   # G1 city: --pitch=DEG in the city view too (the look down, within the camera's limits)
+				cam.set_city_pitch(deg_to_rad(float(flags["pitch"])))
 	if selected != "" and mode != "inside":
 		_show_card(selected)   # F2 play: with the place's actions
 

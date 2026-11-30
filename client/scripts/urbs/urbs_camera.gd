@@ -31,6 +31,8 @@ const MAX_FLY := 150.0
 const ZOOM_STEP := 0.82
 const FOV_CITY := 45.0
 const FOV_STREET := 70.0
+const TILT_MIN := -0.5              ## the player's tilt of the city view (radians), up to the horizon ...
+const TILT_MAX := 0.4               ## ... and down towards the ground
 
 var urbs: Node                       ## provides height_at(x, z) and push_out(pos, radius, h)
 var camera := Camera3D.new()
@@ -60,7 +62,7 @@ var _fov_goal := FOV_CITY
 
 
 func _ready() -> void:
-	camera.far = 9000.0
+	camera.far = 110000.0   # G1 city: the country runs to the horizon (horizon.gd, 96 km)
 	camera.near = 0.3
 	camera.fov = FOV_CITY
 	add_child(camera)
@@ -125,6 +127,15 @@ func snap_city(at: Vector3, new_dist: float, new_yaw := 0.3) -> void:
 	_fov_goal = FOV_CITY
 	camera.global_transform = _pose()
 	mode_changed.emit(mode)
+
+
+## G1 city: look down at `pitch` radians (negative: below the horizon) in the city view, as far
+## as the player's own tilt may go.
+func set_city_pitch(new_pitch: float) -> void:
+	tilt = 0.0
+	tilt = clampf(-new_pitch - _orbit_pitch(), TILT_MIN, TILT_MAX)
+	if not is_gliding():
+		camera.global_transform = _pose()
 
 
 ## Put the camera straight on the street at `at` facing `new_yaw`.
@@ -250,7 +261,7 @@ func _unhandled_input(event: InputEvent) -> void:
 func _look(relative: Vector2) -> void:
 	if mode == Mode.CITY:
 		yaw -= relative.x * 0.005
-		tilt = clampf(tilt + relative.y * 0.003, -0.5, 0.4)
+		tilt = clampf(tilt + relative.y * 0.003, TILT_MIN, TILT_MAX)
 	else:
 		yaw -= relative.x * 0.004
 		pitch = clampf(pitch - relative.y * 0.004, -1.45, 1.45)
