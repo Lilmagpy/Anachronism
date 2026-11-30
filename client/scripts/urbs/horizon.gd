@@ -30,7 +30,8 @@ const HALF0 := 3000.0
 const DROP := 2.0               ## the far ground lies this far under the chunks where they can load
 const CHUNK_REACH := 4300.0     ## chunks load out to here (UrbsGeo.RADIUS_M + a chunk)
 const RIBBON_EXTRA := 40.0      ## the water ribbon reaches this far past the channel's half-width
-const ROAD_W := 9.0
+const ROAD_W := 12.0            ## the road's gravel ...
+const VERGE_W := 36.0           ## ... and the trodden verge either side (what shows from far off)
 const BUCKET := 1000.0          ## river/coast spatial index cell
 const RIVER_REACH := 1600.0     ## the river shapes the ground this far off
 const COARSE := 200.0           ## the river's distance, level and width on this grid within RIVER_REACH
@@ -726,9 +727,7 @@ static func _build_roads(streets: Object) -> Node3D:
 	if streets == null:
 		return null
 	var ids: Array = streets.call("street_ids")
-	var pp := PackedVector3Array()
-	var pn := PackedVector3Array()
-	var idx := PackedInt32Array()
+	var lines: Array = []
 	for id: String in ROADS:
 		if not ids.has(id):
 			continue
@@ -754,43 +753,51 @@ static func _build_roads(streets: Object) -> Node3D:
 			for m in k:
 				dense.append(line[i].lerp(line[i + 1], float(m) / k))
 		dense.append(line[line.size() - 1])
-		var base := pp.size()
-		for i in dense.size():
-			var p := dense[i]
-			var t := (dense[mini(i + 1, dense.size() - 1)] - dense[maxi(i - 1, 0)]).normalized()
-			var nrm := Vector2(-t.y, t.x) * ROAD_W * 0.5
-			var y := UrbsTerrain.height_at(p.x, p.y)
-			var r := river_at(p.x, p.y)
-			if float(r[0]) < float(r[2]) + 60.0:
-				y = maxf(y, float(r[1]) + 2.5)   # a bridge over the Tiber
-			y = maxf(y, 0.5)
-			var lift := 0.6 if p.length() < CHUNK_REACH + 300.0 else 1.5
-			for side in [1.0, -1.0]:
-				var q: Vector2 = p + nrm * side
-				pp.append(Vector3(q.x, maxf(y, UrbsTerrain.height_at(q.x, q.y)) + lift, q.y))
-				pn.append(Vector3.UP)
-			if i > 0:
-				var c := base + (i - 1) * 2
-				idx.append_array([c, c + 2, c + 1, c + 1, c + 2, c + 3])
-	if idx.is_empty():
+		lines.append(dense)
+	if lines.is_empty():
 		return null
-	var arr: Array = []
-	arr.resize(Mesh.ARRAY_MAX)
-	arr[Mesh.ARRAY_VERTEX] = pp
-	arr[Mesh.ARRAY_NORMAL] = pn
-	arr[Mesh.ARRAY_INDEX] = idx
-	var mesh := ArrayMesh.new()
-	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-	var mat := StandardMaterial3D.new()
-	mat.albedo_color = Color(0.80, 0.74, 0.62)
-	mat.roughness = 1.0
-	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
-	var mi := MeshInstance3D.new()
-	mi.name = "Roads"
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	return mi
+	var node := Node3D.new()
+	node.name = "Roads"
+	for layer: Array in [[VERGE_W, 0.35, Color(0.70, 0.64, 0.49)], [ROAD_W, 0.6, Color(0.88, 0.82, 0.70)]]:
+		var pp := PackedVector3Array()
+		var pn := PackedVector3Array()
+		var idx := PackedInt32Array()
+		for dense: PackedVector2Array in lines:
+			var base := pp.size()
+			for i in dense.size():
+				var p := dense[i]
+				var t := (dense[mini(i + 1, dense.size() - 1)] - dense[maxi(i - 1, 0)]).normalized()
+				var nrm := Vector2(-t.y, t.x) * float(layer[0]) * 0.5
+				var y := UrbsTerrain.height_at(p.x, p.y)
+				var r := river_at(p.x, p.y)
+				if float(r[0]) < float(r[2]) + 60.0:
+					y = maxf(y, float(r[1]) + 2.5)   # a bridge over the Tiber
+				y = maxf(y, 0.5)
+				var lift: float = float(layer[1]) * (1.0 if p.length() < CHUNK_REACH + 300.0 else 2.5)
+				for side in [1.0, -1.0]:
+					var q: Vector2 = p + nrm * side
+					pp.append(Vector3(q.x, maxf(y, UrbsTerrain.height_at(q.x, q.y)) + lift, q.y))
+					pn.append(Vector3.UP)
+				if i > 0:
+					var c := base + (i - 1) * 2
+					idx.append_array([c, c + 2, c + 1, c + 1, c + 2, c + 3])
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = pp
+		arr[Mesh.ARRAY_NORMAL] = pn
+		arr[Mesh.ARRAY_INDEX] = idx
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		var mat := StandardMaterial3D.new()
+		mat.albedo_color = layer[2]
+		mat.roughness = 1.0
+		mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var mi := MeshInstance3D.new()
+		mi.mesh = mesh
+		mi.material_override = mat
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(mi)
+	return node
 
 
 static var _scatter_mat: StandardMaterial3D = null

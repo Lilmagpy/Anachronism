@@ -1954,11 +1954,12 @@ vec4 country(vec2 p, float y, out float woods) {
 	float a = vnoise(vec3(w * 0.00045, 3.1)) * 0.65 + vnoise(vec3(w * 0.0016, 5.9)) * 0.35;
 	float b = vnoise(vec3(w * 0.0006, 7.7)) * 0.7 + vnoise(vec3(w * 0.0021, 2.3)) * 0.3;
 	float hill = smoothstep(110.0, 420.0, y);
-	woods = smoothstep(0.57, 0.65, b + hill * 0.3);
+	float clumps = vnoise(vec3(p * 0.012, 6.1)) * 0.6 + vnoise(vec3(p * 0.05, 2.9)) * 0.4;   // woods are trees and clearings, not a stain
+	woods = smoothstep(0.60, 0.70, b + hill * 0.3) * mix(0.55, 1.0, smoothstep(0.35, 0.65, clumps));
 	float farmw = smoothstep(0.44, 0.52, a) * (1.0 - hill) * (1.0 - woods);
 	vec3 col = mix(vec3(0.47, 0.50, 0.31), vec3(0.62, 0.58, 0.40), smoothstep(0.35, 0.72, vnoise(vec3(w * 0.0012, 4.4))));
-	col = mix(col, vec3(0.43, 0.45, 0.31), hill * 0.6);
-	col = mix(col, vec3(0.27, 0.32, 0.19), woods);
+	col = mix(col, vec3(0.45, 0.47, 0.32), hill * 0.6);
+	col = mix(col, vec3(0.34, 0.40, 0.23), woods);
 	return vec4(col, farmw);
 }
 void fragment() {
