@@ -98,12 +98,14 @@ def build(content: Content) -> dict[str, Any]:
     assert first_view is not None
     assert last_view is not None
     turn = next(s for s in history.ends if s.campaign and s.campaign.last)
+    turn_view = campaign_view(turn)
+    assert turn_view is not None
     return {
         "_about": (__doc__ or "").strip(),
         "campaign": start,
         "later": on,
         "demo": {
-            "popups": campaign_view(turn)["popups"] if campaign_view(turn) else [],
+            "popups": turn_view["popups"],
             "act_won": _judged(first, clean=False),
             "act_lost": first_view["outcome"],
             "won": _judged(last, clean=True),
