@@ -754,7 +754,11 @@ func _multimesh(entry: Dictionary, indices: Array) -> MultiMeshInstance3D:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	var folk: bool = entry.get("folk", false)
-	mm.use_colors = not folk   # folk houses keep their wall colours: the roof colour goes as custom data
+	# --- G1 city (begin): every batch carries instance colours (white for the folk houses, whose
+	# roof colour goes as custom data). The compatibility renderer multiplies a vertex's COLOR by
+	# the instance colour even when a MultiMesh has none, which reads as black: the towns on the
+	# map (Rome among them) were drawn nearly black close up. White leaves the other renderers as they were.
+	mm.use_colors = true
 	mm.use_custom_data = folk
 	mm.mesh = entry["mesh"]
 	mm.instance_count = indices.size()
@@ -763,9 +767,11 @@ func _multimesh(entry: Dictionary, indices: Array) -> MultiMeshInstance3D:
 		mm.set_instance_transform(local, entry["transforms"][i])
 		if folk:
 			mm.set_instance_custom_data(local, entry["colours"][i])
+			mm.set_instance_color(local, Color.WHITE)
 		else:
 			mm.set_instance_color(local, entry["colours"][i])
 		entry["where"][i] = [mm, local]
+	# --- G1 city (end)
 	var instance := MultiMeshInstance3D.new()
 	instance.multimesh = mm
 	if entry.has("material"):

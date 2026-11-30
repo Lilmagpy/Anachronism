@@ -195,10 +195,12 @@ func _make(kind: String, colour: Color, spot: Vector2, centre: Vector2) -> Node3
 		var batch := MultiMesh.new()
 		batch.transform_format = MultiMesh.TRANSFORM_3D
 		batch.use_custom_data = true
+		batch.use_colors = true   # --- G1 city: white instance colour, or the compatibility renderer draws it black (settlements.gd)
 		batch.mesh = mesh
 		batch.instance_count = 1
 		batch.set_instance_transform(0, Transform3D())
 		batch.set_instance_custom_data(0, colour)
+		batch.set_instance_color(0, Color.WHITE)   # --- G1 city
 		var instance := MultiMeshInstance3D.new()
 		instance.multimesh = batch
 		var material := ShaderMaterial.new()
