@@ -163,6 +163,62 @@ it. It is `None` in Free Play.
   checks that the data matches what the tool computes. Default history should **lose** to
   Liberty 0 at or near 27 BC; that is the hook, and the tuning target.
 
+### As built (G1-engine, 2026-11-30)
+
+The engine follows the contract above, with these additions and precisions (all additive
+unless marked):
+
+- **`act`** also carries `question` (the act's one-line question).
+- **`glory.why` / `liberty.why`** list the changes since the current year began (the last
+  turn's, plus any made by actions since). **`popups`** are the changes made by the last
+  action or the last turn only; each popup also has a `seq` (counts up through the whole
+  campaign), so the client can show each one once.
+- **Objectives** also carry `note` (the history, short) and `sources`. `deadline` is `null`
+  when the objective runs to the act's end. `progress` is `null` or
+  `{"value": 2, "target": 4}` (allies, Glory or Liberty targets, counted actions).
+- **`where.kind`** is `place` (`monument_id`), `province` (`province_id`), `end_year` (the
+  Go there button ends the year) or `panel` (`panel`: `ideas`, Go there opens the ideas
+  panel).
+- **Extra keys**: `finished` (the game is over and its result acknowledged), `civil_wars` (how
+  many so far) and `acts_done` (`[{act, won, glory, par, liberty}]`).
+- **`outcome.summary`**: `year, glory, par, liberty, main_done, main_total, bonus_done,
+  bonus_total, objectives_done, objectives, civil_wars, coasts_held, coasts_needed, next`
+  (`"Act 2: ..."` or `null`), `acts` (each finished act with its title) and `history` (what
+  history did, a sentence) with `history_glory` (the par at 27 BC).
+- **The `visit` action**: `{"kind": "visit", "monument_id": "curia_hostilia"}` through `act`.
+  It costs nothing and changes nothing but the record, so "go to the Curia" replays exactly;
+  an unknown place is refused. The client sends it when the player arrives at a place an
+  open objective names.
+- **Conditions** (the fixed vocabulary in `content/schema/acts.py`): `province_owner`,
+  `monument_standing`, `chapter_choice` (by the player, by default), `law_passed`,
+  `office_held_by_plebeian`, `action_taken` (an action kind, optionally one field matched),
+  `place_visited`, `turn_ended`, `glory_at_least`, `liberty_at_least`, `no_civil_war`,
+  `year_reached`, `allied_with`, `allies_at_least`, `any_of`. An objective can be judged
+  `any_time` or only `at_deadline` (a city to be *held* to a year).
+- **Act I** has four tutorial objectives: go to the Curia, put a matter to the Senate, end
+  the year (`a1_tutorial_end_year`, `where: end_year`), whisper your first idea
+  (`a1_tutorial_idea`, `where: panel ideas`; done by the recorded idea action, `ruling` or
+  `propose`).
+- **Server.**
+  - `new_game {"campaign": true, "act": "act1"}` (`chronicle` is implied; `seed` and
+    `difficulty` as usual). An act that is not unlocked is refused.
+  - `ack_outcome {}` returns the next act's view (after an act), or the same game's view
+    with `campaign.finished` true (after the last act or a lost game). `end_turn` is refused
+    while an outcome waits, and after the campaign is over.
+  - `campaign_unlocked {}` returns `{"unlocked": ["act1", ...], "acts": [{id, n, title,
+    question, from, to, scenario, unlocked}]}`; `{"unlock": "act3"}` and `{"reset": true}`
+    write. The file is `campaign.json` in the settings folder (`$ANACHRONISM_DATA`, by
+    default the folder that holds the saves folder: the app's user folder, under `%APPDATA%`
+    on Windows). Finishing an act (won or lost) unlocks the next.
+- **One campaign, in checkpoints.** Each act is played in its own scenario (rome_509, rome_390,
+  rome_340, rome_264, rome_133, rome_49). When an act ends, the next act's scenario starts and
+  Glory, Liberty, the record of missions, the civil wars and the ideas the player brought into
+  use carry over. An act started directly begins from default history's Glory and Liberty
+  (`act_starts` in the data, written by the par tool).
+- **The real fixture**: `client/data/fixtures/campaign_509.json` (same layout as the hand
+  fixture: `campaign`, `later`, `demo`), written by
+  `uv run python -m anachronism.tools.campaign_fixture`.
+
 ## Client contract (what the client agent can rely on)
 
 - `view.campaign` as above, on every view the client gets (map and Urbs alike).

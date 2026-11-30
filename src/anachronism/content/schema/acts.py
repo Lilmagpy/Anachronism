@@ -294,6 +294,7 @@ class Endings(Frozen):
     lost_liberty_text: Text = "Liberty is gone: the Republic is a Republic in name only."
     lost_rome_title: Line = "Rome has fallen"
     lost_rome_text: Text = "The city itself is in an enemy's hands."
+    history_text: Text = "In history the Republic ended in 27 BC, when Octavian became Augustus."
 
 
 class Reckoning(Frozen):

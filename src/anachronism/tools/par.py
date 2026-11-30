@@ -38,7 +38,11 @@ class DefaultHistory:
     act_starts: dict[str, tuple[int, int]] = field(default_factory=dict)
     acts: list[tuple[str, str, int, int, int]] = field(default_factory=list)
     """(act, result, year, glory, liberty) for each act that ended."""
+    liberty: dict[int, int] = field(default_factory=dict)
+    """Year -> Liberty at the end of each turn (the last year it covered)."""
     final: GameState | None = None
+    ends: list[GameState] = field(default_factory=list)
+    """The game as each act ended (its outcome shown), in order."""
 
 
 def play_default(content: Content, seed: int = PAR_SEED) -> DefaultHistory:
@@ -52,7 +56,10 @@ def play_default(content: Content, seed: int = PAR_SEED) -> DefaultHistory:
         assert camp is not None
         if camp.outcome is None:
             state, _ = end_turn(state)
+            assert state.campaign is not None
+            result.liberty[state.year - 1] = state.campaign.liberty
             continue
+        result.ends.append(state)
         outcome = camp.outcome
         result.acts.append((camp.act, outcome.kind, outcome.year, outcome.glory, outcome.liberty))
         if outcome.next_act is None:

@@ -38,9 +38,9 @@ from anachronism.engine.campaign import PASSED_OVER
 from anachronism.engine.fixed import apply_bp, clamp
 from anachronism.engine.goals_state import (
     ActRecord,
-    Grade,
     CampaignState,
     Change,
+    Grade,
     ObjectiveState,
     Outcome,
     OutcomeKind,

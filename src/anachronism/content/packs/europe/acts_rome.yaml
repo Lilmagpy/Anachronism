@@ -41,6 +41,7 @@ campaigns:
       lost_liberty_text: "Liberty is gone. The magistrates are still elected and the Senate still meets, but one man decides. This is how the Republic really ended."
       lost_rome_title: "Rome has fallen"
       lost_rome_text: "The city itself is in an enemy's hands, and no army comes to take it back."
+      history_text: "In history the Senate gave Octavian the name Augustus in January 27 BC. The consuls were still elected, but one man commanded the armies and the Republic was a name."
     glory:
       battle_won: 2
       battle_lost: -2
@@ -262,7 +263,7 @@ campaigns:
             condition: {kind: action_taken, action: senate}
             note: "A consul brought a matter before the Senate and asked each senator his opinion in turn; the Senate's decree followed the vote."
             sources: ["Polybius 6.13", "Aulus Gellius 14.7.9 (unverified)"]
-          - id: a1_tutorial_year
+          - id: a1_tutorial_end_year
             kind: tutorial
             text: "End the year"
             how: "Press End year. Each year two new consuls take office."

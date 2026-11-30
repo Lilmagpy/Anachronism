@@ -95,7 +95,7 @@ def _objective(state: GameState, objective: Objective, status: str, act: Act) ->
         "state": status,
         "text": objective.text,
         "how": objective.how,
-        "deadline": objective.deadline if objective.deadline is not None else act.to_year,
+        "deadline": objective.deadline,
         "progress": _progress(state, objective.condition) if status == "open" else None,
         "reward": reward,
         "where": where,
@@ -138,6 +138,7 @@ def _outcome(state: GameState, outcome: Outcome) -> dict[str, Any]:
     assert campaign is not None
     titles = {a.id: a.title for a in campaign.acts}
     final = campaign.acts[-1]
+    after = campaign.act(outcome.next_act) if outcome.next_act else None
     return {
         "kind": outcome.kind,
         "title": outcome.title,
@@ -153,9 +154,12 @@ def _outcome(state: GameState, outcome: Outcome) -> dict[str, Any]:
             "main_total": outcome.main_total,
             "bonus_done": outcome.bonus_done,
             "bonus_total": outcome.bonus_total,
+            "objectives_done": outcome.main_done + outcome.bonus_done,
+            "objectives": outcome.main_total + outcome.bonus_total,
             "civil_wars": outcome.civil_wars,
-            "gold_held": outcome.gold_held,
-            "gold_total": outcome.gold_total,
+            "coasts_held": outcome.gold_held,
+            "coasts_needed": outcome.gold_total,
+            "next": f"Act {after.n}: {after.title}" if after is not None else None,
             "acts": [
                 {
                     "act": r.act,
@@ -167,9 +171,7 @@ def _outcome(state: GameState, outcome: Outcome) -> dict[str, Any]:
                 }
                 for r in camp.acts
             ],
-            "history": {
-                "glory": campaign.par_at(final.to_year),
-                "text": campaign.endings.lost_liberty_text,
-            },
+            "history": campaign.endings.history_text,
+            "history_glory": campaign.par_at(final.to_year),
         },
     }
