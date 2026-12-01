@@ -13,7 +13,7 @@
 ## redraws when it changed. The engine computes the campaign; this only draws it
 ## (docs/plans/briefs/g1_purpose.md, "The engine contract"). What it remembers is only what it
 ## has already shown (an act's intro, a popup, a fanfare), so nothing is shown twice.
-## `--campaign-fixture[=later]` (main.gd) draws client/data/fixtures/campaign_509_hand.json.
+## `--campaign-fixture[=later]` (main.gd) draws client/data/fixtures/campaign_509.json.
 class_name MissionHud
 extends CanvasLayer
 
@@ -22,7 +22,7 @@ signal outcome_acknowledged(outcome: Dictionary)   ## the act result card's butt
 signal title_requested                    ## the end-of-game card's "Back to the title"
 signal decide_requested                   ## the waiting chapter's Decide: main.gd opens the chapter card
 
-const FIXTURE := "res://data/fixtures/campaign_509_hand.json"
+const FIXTURE := "res://data/fixtures/campaign_509.json"   ## the engine's real fixture (tools/campaign_fixture.py)
 const WIDTH := 360.0
 const MAP_TOP := 92.0                     ## under the map's top bar
 const ROMAN := ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"]
@@ -36,6 +36,8 @@ static var fixture_file: Dictionary = {}
 
 var source: Callable          ## main.gd: func() -> Dictionary, the current view
 var covered: Callable         ## main.gd: func() -> bool, true while the tracker should hide
+var held: Callable            ## main.gd: func() -> bool, true while a card of the map's (a chapter) is open: popups and fanfares wait
+var _held_popups: Array = []
 var audio: GameAudio
 var place := "map"            ## "map" or "city": where the tracker sits
 var quiet := false            ## screenshots: no act intro by itself
@@ -43,6 +45,7 @@ var top_limit := 0.0          ## main.gd: in the city, the tracker stays below t
 var bottom_limit := 0.0       ## main.gd: on the map, the tracker stays above this (the speech card's room)
 var _others_scroll: ScrollContainer = null
 var _others_rows := 0
+var _others_fit := 0.0        ## the list's height last fitted (a rebuild starts from it, without a jump)
 var _compact := false         ## too little room: the tracker drops its explanations (the whys, the hows)
 var _full_height := 0.0       ## the tracker's height before it went compact
 var _fanfares: Array = []     ## objectives done waiting for their fanfare (one at a time)
@@ -62,6 +65,7 @@ var _liberty_rows: Array = []         ## pulse when Liberty is in danger
 var _danger := false
 var _seen_act := ""
 var _seen_popups := ""
+var _seen_seq := -1            ## the last popup `seq` shown (the engine counts them up through the campaign)
 var _seen_outcome := ""
 var _states := {}                     ## objective id -> the state last drawn (fanfare on open -> done)
 var _modal: Control = null
@@ -136,6 +140,8 @@ func _process(delta: float) -> void:
 		_place_panel()
 	_fit_others()
 	_fit_compact()
+	if place == "map" and _panel.size.y > _panel.get_combined_minimum_size().y + 0.5:
+		_panel.reset_size()   # shrink back when the list folds or the tracker goes compact
 	if place == "city":   # bottom left: the foot stays put whatever the tracker's height
 		_panel.offset_bottom = -16.0
 		_panel.offset_top = -16.0 - _panel.get_combined_minimum_size().y
@@ -144,7 +150,13 @@ func _process(delta: float) -> void:
 		for row in _liberty_rows:
 			if is_instance_valid(row):
 				(row as Control).modulate = Color(1.0, 0.55 + 0.45 * s, 0.55 + 0.45 * s)
-	_popups.position = Vector2(_panel.position.x + WIDTH + 14.0, _panel.position.y + 90.0) if place == "map" else Vector2(_panel.position.x + WIDTH + 30.0, _panel.position.y + 40.0)
+	if not _held_popups.is_empty() and not (held.is_valid() and bool(held.call())) and not is_open():
+		var waiting := _held_popups
+		_held_popups = []
+		show_popups(waiting)
+	if not _fanfares.is_empty() and not _fanfare_on and not (held.is_valid() and bool(held.call())):
+		show_fanfare(_fanfares.pop_front())
+	_popups.position = Vector2(_panel.position.x + WIDTH + 14.0, _panel.position.y + 140.0) if place == "map" else Vector2(_panel.position.x + WIDTH + 30.0, _panel.position.y + 40.0)
 
 
 ## Where the tracker sits: on the map top left under the top bar; in the city bottom left (the
@@ -277,7 +289,7 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 			rows.add_child(_other_row(o, year))
 		scroll.add_child(rows)
 		_others_rows = others.size()
-		scroll.custom_minimum_size.y = minf(others.size() * 30.0, 190.0 if place == "map" else 150.0)
+		scroll.custom_minimum_size.y = minf(others.size() * 30.0, _others_fit if _others_fit > 0.0 else (190.0 if place == "map" else 150.0))
 		_body.add_child(scroll)
 		_others_scroll = scroll
 	else:
@@ -301,6 +313,7 @@ func _fit_others() -> void:
 	var height := clampf(minf(want, room), 30.0, want)
 	if absf(height - _others_scroll.custom_minimum_size.y) > 0.5:
 		_others_scroll.custom_minimum_size.y = height
+		_others_fit = height
 		if place == "map":
 			_panel.reset_size()
 
@@ -517,8 +530,10 @@ func _current_box(o: Dictionary, year: int) -> Control:
 	col.add_child(text)
 	if str(o.get("how", "")) != "" and not _compact:
 		col.add_child(UiStyle.wrapped(str(o["how"]), 14, UiStyle.INK_SOFT, WIDTH - 44.0))
-	if o.get("progress") != null and str(o.get("progress")) != "":
-		col.add_child(UiStyle.wrapped("▸ " + str(o["progress"]), 13, UiStyle.INK, WIDTH - 44.0))
+	var progress := progress_text(o)
+	if progress != "":
+		col.add_child(UiStyle.wrapped("▸ " + progress, 13, UiStyle.INK, WIDTH - 44.0))
+	box.tooltip_text = _history_tip(o)
 	var foot := HBoxContainer.new()
 	foot.add_theme_constant_override("separation", 8)
 	var reward := UiStyle.label(_reward_text(o.get("reward", {})), 13, GLORY_GOLD.darkened(0.25), "body", 900)
@@ -576,10 +591,29 @@ func _other_row(o: Dictionary, year: int) -> Control:
 		go.text = "▸"
 		go.custom_minimum_size = Vector2(30, 26)
 		row.add_child(go)
-	row.tooltip_text = "%s (%s%s)%s%s" % [str(o.get("text", "")), _kind_name(o).to_lower(), (", " + _deadline_text(o, year)) if state == "open" and o.get("deadline") != null else "",
+	row.tooltip_text = ("%s\n\n" % _history_tip(o) if _history_tip(o) != "" else "") + "%s (%s%s)%s%s" % [str(o.get("text", "")), _kind_name(o).to_lower(), (", " + _deadline_text(o, year)) if state == "open" and o.get("deadline") != null else "",
 		("\n" + str(o["how"])) if str(o.get("how", "")) != "" else "", "\n" + _reward_text(o.get("reward", {}))]
 	row.mouse_filter = Control.MOUSE_FILTER_STOP
 	return row
+
+
+## `progress`: {value, target} from the engine (or a line of text): "2 of 4".
+static func progress_text(o: Dictionary) -> String:
+	var p: Variant = o.get("progress")
+	if p is Dictionary:
+		return "%s of %s so far" % [GameHud.number(int(p.get("value", 0))), GameHud.number(int(p.get("target", 0)))]
+	return "" if p == null else str(p)
+
+
+## The objective's history (`note`) and its sources, for hover texts.
+func _history_tip(o: Dictionary) -> String:
+	var lines := PackedStringArray()
+	if str(o.get("note", "")) != "":
+		lines.append(str(o["note"]))
+	var sources: Variant = o.get("sources", [])
+	if sources is Array and not (sources as Array).is_empty():
+		lines.append("Sources: " + "; ".join(PackedStringArray((sources as Array).map(func(x): return str(x)))))
+	return "\n".join(lines)
 
 
 func _kind_name(o: Dictionary) -> String:
@@ -647,10 +681,18 @@ func _notice(c: Dictionary, view: Dictionary) -> void:
 			show_fanfare(o)
 		_states[id] = state
 	var popups: Array = c.get("popups", [])
+	var fresh: Array = []
+	for p in popups:   # each `seq` once; popups without one, once per turn and wording
+		if p.get("seq") != null:
+			if int(p["seq"]) > _seen_seq:
+				fresh.append(p)
+				_seen_seq = int(p["seq"])
 	var pkey := "%s|%s" % [view.get("turn", ""), JSON.stringify(popups)]
-	if not popups.is_empty() and pkey != _seen_popups:
-		show_popups(popups)
+	if fresh.is_empty() and pkey != _seen_popups and popups.all(func(p): return p.get("seq") == null):
+		fresh = popups
 	_seen_popups = pkey
+	if not fresh.is_empty():
+		show_popups(fresh)
 	var outcome: Variant = c.get("outcome")
 	if outcome is Dictionary:
 		var okey := JSON.stringify(outcome)
@@ -661,6 +703,9 @@ func _notice(c: Dictionary, view: Dictionary) -> void:
 
 ## A short line for each Glory or Liberty change, floating beside the bars.
 func show_popups(popups: Array) -> void:
+	if held.is_valid() and bool(held.call()):   # after the chapter's card closes
+		_held_popups.append_array(popups)
+		return
 	var delay := 0.0
 	for p in popups:
 		var glory := int(p.get("glory", 0))
@@ -691,8 +736,8 @@ func show_popups(popups: Array) -> void:
 
 ## "Objective complete": a small card at the top that goes by itself.
 func show_fanfare(o: Dictionary) -> void:
-	if _fanfare_on:   # one at a time: the next waits for this one to go
-		if not still:
+	if _fanfare_on or (held.is_valid() and bool(held.call())):   # one at a time, and not over a chapter's card
+		if not still or not _fanfare_on:
 			_fanfares.append(o)
 		return
 	_fanfare_on = true
@@ -701,7 +746,7 @@ func show_fanfare(o: Dictionary) -> void:
 	var holder := CenterContainer.new()
 	holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	holder.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	holder.offset_top = 250
+	holder.offset_top = get_viewport().get_visible_rect().size.y * 0.5 + 40.0   # below the popups beside the bars
 	holder.tree_exited.connect(func() -> void:
 		_fanfare_on = false
 		if not _fanfares.is_empty() and is_inside_tree():
@@ -832,8 +877,9 @@ func _portrait(speaker: String, size: Vector2) -> Portrait:
 	for civ in _view().get("civs", []):
 		if str(civ.get("id", "")) == str(_view().get("player", "rome")):
 			colour = str(civ["colour"])
-	portrait.setup({"colour": colour, "portrait": roles.get(speaker.to_lower(), "steward"), "culture": "roman",
-		"id": "campaign_" + speaker.to_lower()})
+	var who := speaker.to_lower().trim_prefix("the ").strip_edges()
+	portrait.setup({"colour": colour, "portrait": roles.get(who, "steward"), "culture": "roman",
+		"id": "campaign_" + who})
 	return portrait
 
 
@@ -850,7 +896,7 @@ func show_intro(c: Dictionary) -> void:
 		who.add_theme_constant_override("separation", 2)
 		var speaker := str(intro.get("speaker", "Augur"))
 		who.add_child(_portrait(speaker, Vector2(200, 250)))
-		who.add_child(UiStyle.label("The " + speaker, 17, UiStyle.INK, "body", 900))
+		who.add_child(UiStyle.label(speaker if speaker.to_lower().begins_with("the ") else "The " + speaker, 17, UiStyle.INK, "body", 900))
 		who.add_child(UiStyle.label("speaks to you", 13, UiStyle.INK_SOFT))
 		row.add_child(who)
 		var text := VBoxContainer.new()
@@ -924,11 +970,15 @@ func show_outcome(outcome: Dictionary, c: Dictionary) -> void:
 		figures.add_theme_constant_override("separation", 30)
 		figures.add_child(_figure("Glory", GameHud.number(glory), "history's Rome: %s" % GameHud.number(par), GOOD if glory >= par else BAD))
 		figures.add_child(_figure("Liberty", "%d/100" % liberty, "0 loses the game", GOOD if liberty >= 50 else BAD))
-		if summary.has("objectives"):
+		if summary.has("main_total"):
+			figures.add_child(_figure("Main missions", "%d of %d" % [int(summary.get("main_done", 0)), int(summary["main_total"])], "done", GOOD if int(summary.get("main_done", 0)) >= int(summary["main_total"]) else BAD))
+		if summary.has("bonus_total") and int(summary["bonus_total"]) > 0:
+			figures.add_child(_figure("Bonus", "%d of %d" % [int(summary.get("bonus_done", 0)), int(summary["bonus_total"])], "done", UiStyle.INK))
+		elif summary.has("objectives"):
 			figures.add_child(_figure("Objectives", "%d of %d" % [int(summary.get("objectives_done", 0)), int(summary["objectives"])], "done", UiStyle.INK))
 		column.add_child(figures)
-		if str(summary.get("next", "")) != "":
-			column.add_child(UiStyle.wrapped(str(summary["next"]), 16, UiStyle.INK_SOFT, 740))
+		if summary.get("next") != null and str(summary.get("next", "")) != "":
+			column.add_child(UiStyle.wrapped("Next: " + str(summary["next"]), 16, UiStyle.INK_SOFT, 740))
 		var next := str(outcome.get("next_act", "")) if outcome.get("next_act") != null else ""
 		var label := ("ON TO ACT %s  ▸" % roman(int(next.trim_prefix("act")))) if next.begins_with("act") and next.trim_prefix("act").is_valid_int() else "CONTINUE  ▸"
 		_button_row(column, [[label, func() -> void:
@@ -990,7 +1040,7 @@ func show_end(outcome: Dictionary, c: Dictionary) -> void:
 		figures.alignment = BoxContainer.ALIGNMENT_CENTER
 		figures.add_theme_constant_override("separation", 40)
 		var glory := int(summary.get("glory", c.get("glory", {}).get("value", 0)))
-		var par := int(summary.get("par", c.get("glory", {}).get("par_at_end", 0)))
+		var par := int(summary.get("history_glory", summary.get("par", c.get("glory", {}).get("par_at_end", 0))))
 		figures.add_child(_figure("Glory", GameHud.number(glory), "history's Rome: %s" % GameHud.number(par), GOOD if glory >= par else BAD))
 		figures.add_child(_figure("Liberty", "%d/100" % int(summary.get("liberty", c.get("liberty", {}).get("value", 0))), "0 loses the game", GOOD if won else BAD))
 		if summary.has("civil_wars"):
@@ -1000,7 +1050,7 @@ func show_end(outcome: Dictionary, c: Dictionary) -> void:
 		column.add_child(figures)
 		var stories := HBoxContainer.new()
 		stories.add_theme_constant_override("separation", 24)
-		for pair in [["WHAT HISTORY DID", str(summary.get("history", ""))], ["WHAT YOU DID", str(summary.get("you", ""))]]:
+		for pair in [["WHAT HISTORY DID", str(summary.get("history", "")) if summary.get("history") != null else ""], ["WHAT YOU DID", _what_you_did(summary, won)]]:
 			if pair[1] == "":
 				continue
 			var col := VBoxContainer.new()
@@ -1009,10 +1059,34 @@ func show_end(outcome: Dictionary, c: Dictionary) -> void:
 			col.add_child(UiStyle.wrapped(pair[1], 16, UiStyle.INK, 440))
 			stories.add_child(col)
 		column.add_child(stories)
-		_button_row(column, [["KEEP LOOKING", close_card, UiStyle.PARCHMENT, false, true],
+		_button_row(column, [["KEEP LOOKING", func() -> void:
+				close_card()
+				outcome_acknowledged.emit(outcome), UiStyle.PARCHMENT, false, true],
 			["BACK TO THE TITLE  ▸", func() -> void:
 				close_card()
+				outcome_acknowledged.emit(outcome)
 				title_requested.emit(), UiStyle.GOLD, true]]))
+
+
+## "What you did", from the engine's summary: the year Rome reached, the acts, the figures.
+func _what_you_did(summary: Dictionary, won: bool) -> String:
+	if str(summary.get("you", "")) != "":
+		return str(summary["you"])
+	var parts := PackedStringArray()
+	var year := int(summary.get("year", -27))
+	parts.append("You kept Rome free to %s." % GameHud.year_text(year) if won else "Rome lost its freedom in %s." % GameHud.year_text(year))
+	var acts: Array = summary.get("acts", []) if summary.get("acts") is Array else []
+	if not acts.is_empty():
+		var names := PackedStringArray()
+		for a in acts:
+			if bool(a.get("won", false)):
+				names.append(str(a.get("title", a.get("act", ""))))
+		parts.append("Acts won: %d of %d%s." % [names.size(), acts.size(), (" (" + ", ".join(names) + ")") if not names.is_empty() else ""])
+	parts.append("Glory %s against history's %s; %d civil war%s fought." % [GameHud.number(int(summary.get("glory", 0))),
+		GameHud.number(int(summary.get("history_glory", summary.get("par", 0)))), int(summary.get("civil_wars", 0)), "" if int(summary.get("civil_wars", 0)) == 1 else "s"])
+	if summary.has("coasts_held"):
+		parts.append("Rome held %d of the %d coasts." % [int(summary["coasts_held"]), int(summary.get("coasts_needed", 0))])
+	return " ".join(parts)
 
 
 ## End year with an objective due: "Do it now" (Go there) or "End the year anyway". Never blocks.

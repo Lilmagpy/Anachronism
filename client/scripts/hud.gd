@@ -36,6 +36,7 @@ var _develop_button: Control = null
 var _chronicle_panel: Control = null
 var _council_tab: Button = null
 var _council_hint: Control = null
+var _hint_pending := false
 var _auto_folded := {}          ## chapters folded into the mission tracker (a campaign's one voice)
 # --- G1 play (end)
 
@@ -1088,6 +1089,9 @@ func _process(delta: float) -> void:
 		if fold != _council_folded:
 			_set_council(fold)
 		_hide_chapter_banner()
+		if _hint_pending and not chapter_open():
+			_hint_pending = false
+			_show_council_hint()
 	# --- G1 play (end)
 	if _dev.visible:
 		var lines := ["DEVELOPER (F3)", "fps %d" % Engine.get_frames_per_second()]
@@ -1693,6 +1697,7 @@ func _fit_card() -> void:
 func _fill_card() -> void:
 	_clear(_card_body)
 	_fit_card.call_deferred()
+	_card.visible = not (selected.is_empty() and _council_folded)   # G1 play: Act I's first steps speak through the tracker alone
 	if selected.is_empty():
 		_card_body.add_child(_wrapped("Click a province to see who holds it and what it has. Drag to move, scroll to zoom.", 13))
 		return
@@ -3061,9 +3066,11 @@ func _set_council(folded: bool) -> void:
 		_council_tab.pressed.connect(func(): open_council())
 		_root.add_child(_council_tab)
 	_council_tab.visible = folded
+	if _card != null and selected.is_empty():
+		_card.visible = not folded
 	if was and not folded and not _council_opened and not _council_hinted:
 		_council_hinted = true
-		_show_council_hint()
+		_hint_pending = true   # shown once no chapter card covers the map
 
 
 ## Open Rome's council (the tab, or Go there on a "panel" objective) at a tab; the idea box takes
@@ -3124,6 +3131,20 @@ func _hide_chapter_banner() -> void:
 	if result is Dictionary and str(_story.call("_key", result)) != str(_story.get("_shown_result")):
 		return   # the last choice's aftermath is showing
 	_story.visible = false
+
+
+## A chapter's card (or its aftermath) covers the map: the campaign's popups wait for it.
+func chapter_open() -> bool:
+	return _story.visible and _story.mouse_filter == Control.MOUSE_FILTER_STOP
+
+
+## Screenshots: close the last choice's aftermath as its Continue does.
+func dismiss_aftermath() -> void:
+	var block: Variant = view.get("chronicle")
+	if block is Dictionary and block.get("result") is Dictionary:
+		_story.set("_shown_result", _story.call("_key", block["result"]))
+		_story.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_story.call("_redraw")
 
 
 ## The tracker's Decide: the waiting chapter's card.

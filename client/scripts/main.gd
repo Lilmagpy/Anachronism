@@ -14,8 +14,8 @@
 ## (`--year`, `--at`, `--mode`, `--hour`, `--then`, `--urbs-shots`) are listed in urbs.gd.
 ## G1 play (D-307), the campaign: `--campaign[=actN]` starts the campaign at once (default act1);
 ## `--screen=acts` shows the Acts picker (`--unlocked=act1,act2` overrides the unlocked acts);
-## `--campaign-fixture[=later]` draws client/data/fixtures/campaign_509_hand.json instead of the
-## view's campaign; `--mission=intro|popup|fanfare|act_won|act_lost|won|lost|warn|steps_done|due` shows that card
+## `--campaign-fixture[=later]` draws client/data/fixtures/campaign_509.json (the engine's) instead of the
+## view's campaign; `--mission=intro|popup|fanfare|act_won|act_lost|won|lost|warn|steps_done|first_steps|due` shows that card
 ## or popup, `--objectives` unfolds the other objectives, `--go=N` presses Go there on the Nth
 ## objective (0 = the current one) (all for screenshots).
 extends Node3D
@@ -287,6 +287,7 @@ func _build_hud() -> void:
 	mission = MissionHud.new()
 	mission.source = func() -> Dictionary: return view
 	mission.covered = _g1_covered
+	mission.held = func() -> bool: return hud != null and not _in_urbs and hud.chapter_open()
 	mission.audio = audio
 	mission.quiet = options.has("screenshot") or options.has("smoke")
 	mission.still = options.has("screenshot")
@@ -1055,6 +1056,8 @@ func _demo_replay(target: String) -> void:
 func _take_screenshot(path: String) -> void:
 	for i in 4:
 		await get_tree().process_frame
+	for i in (30 if options.has("mission") else 0):   # G1 play: the demo's actions, then the tracker settles
+		await get_tree().process_frame
 	if options.has("hover"):  # --hover=x,y: rest the mouse there so its tooltip shows (screenshots)
 		var xy: PackedStringArray = str(options["hover"]).split(",")
 		var at := Vector2(float(xy[0]), float(xy[1]))
@@ -1164,17 +1167,13 @@ func _take_screenshot(path: String) -> void:
 
 # --- G1 play (begin): the campaign (D-307) ----------------------------------------------------
 
-const ACTS_FILE := "res://data/campaign_acts.json"
-
-
-## The campaign's acts for the Acts picker: the server's list when campaign_unlocked carries
-## one, else client/data/campaign_acts.json.
+## The campaign's acts for the Acts picker, from the server's campaign_unlocked
+## ({"unlocked": [...], "acts": [{id, n, title, question, from, to, scenario, unlocked}]}).
 func _g1_acts() -> Array:
 	var reply: Variant = bridge.request("campaign_unlocked")
-	if reply is Dictionary and reply.get("acts") is Array and not (reply["acts"] as Array).is_empty():
+	if reply is Dictionary and reply.get("acts") is Array:
 		return reply["acts"]
-	var parsed: Variant = JSON.parse_string(FileAccess.get_file_as_string(ACTS_FILE))
-	return parsed.get("acts", []) if parsed is Dictionary else []
+	return []
 
 
 ## The acts the player may start at (the server's campaign_unlocked, kept in the settings
@@ -1189,16 +1188,12 @@ func _g1_unlocked() -> Array:
 	return ["act1"]
 
 
-## New campaign (act1) or an unlocked act: the engine's new_game with {"campaign": true, "act"}.
+## New campaign (act1) or an unlocked act: the engine's new_game with {"campaign": true, "act"}
+## (the engine picks the act's scenario; the chronicle's chapters come with it).
 func _start_campaign(act_id: String) -> void:
-	var scenario := "rome_509"
 	_g1_fresh_act1 = act_id == "act1"
-	for act in _g1_acts():
-		if str(act.get("id", "")) == act_id and act.has("scenario"):
-			scenario = str(act["scenario"])
-	_enter_game(bridge.request("new_game", {"scenario": scenario, "civ": "rome", "seed": int(options.get("seed", "1")),
-		"difficulty": str(options.get("difficulty", "normal")), "chronicle": not options.has("no-chronicle"),
-		"campaign": true, "act": act_id}))
+	_enter_game(bridge.request("new_game", {"campaign": true, "act": act_id, "seed": int(options.get("seed", "1")),
+		"difficulty": str(options.get("difficulty", "normal"))}))
 
 
 ## Go there: a place in Rome (entering the city from the map first), a province on the map
@@ -1261,9 +1256,6 @@ func _g1_arrived(monument_id: String) -> void:
 	if not wanted or _g1_visited.has(key):
 		return
 	_g1_visited[key] = true
-	if MissionHud.fixture != null:
-		_g1_fixture_visit(monument_id)
-		return
 	if bridge.busy:
 		return
 	var reply: Variant = bridge.request("act", {"action": {"kind": "visit", "monument_id": monument_id}})
@@ -1272,27 +1264,6 @@ func _g1_arrived(monument_id: String) -> void:
 		hud.show_view(view)
 		if urbs != null:
 			urbs.set_play_view(view)
-
-
-## --campaign-fixture only: what the engine would answer to a visit (the first open objective at
-## that place is done, its Glory paid, the next one current), so the flow can be tried by hand.
-func _g1_fixture_visit(monument_id: String) -> void:
-	var c: Dictionary = MissionHud.fixture
-	var popups: Array = []
-	for o in c.get("objectives", []):
-		if str(o.get("state", "")) == "open" and o.get("where") is Dictionary and str(o["where"].get("monument_id", "")) == monument_id:
-			o["state"] = "done"
-			var glory := int(o.get("reward", {}).get("glory", 0))
-			c["glory"]["value"] = int(c["glory"]["value"]) + glory
-			c["glory"]["change"] = glory
-			c["glory"]["why"] = [{"text": str(o["text"]), "delta": glory}]
-			popups.append({"text": "%+d Glory: %s" % [glory, str(o["text"]).to_lower()], "glory": glory, "liberty": 0})
-			break
-	c["popups"] = popups
-	for o in c.get("objectives", []):
-		if str(o.get("state", "")) == "open":
-			c["current"] = o["id"]
-			break
 
 
 ## End Turn on the map: first the warning when an open objective's deadline is this year.
@@ -1324,20 +1295,33 @@ func _g1_decide() -> void:
 		hud.open_chapter()
 
 
-## The act result card's button: the engine's ack_outcome moves on to the next act.
+## The result card's button: the engine's ack_outcome. After an act it returns the next act's
+## view, played in that act's own scenario (another map, another year): the map is drawn again
+## as after loading a game. After the last act or a lost game, the same view, campaign finished.
 func _g1_ack_outcome(_outcome: Dictionary) -> void:
-	if MissionHud.fixture != null or bridge.busy:
-		return
+	if bridge.busy or MissionHud.campaign_of(view) == null or (view.get("campaign") is Dictionary and view["campaign"].get("outcome") == null):
+		return   # a demo card (--mission=...) has no outcome waiting in the engine
 	var reply: Variant = bridge.request("ack_outcome")
 	if not (reply is Dictionary):
+		hud.message = bridge.last_error
+		hud.show_view(view)
 		return
-	var next: Variant = reply.get("view", reply)
-	if next is Dictionary and (next as Dictionary).has("provinces"):
+	var next: Dictionary = reply.get("view", reply)
+	if not next.has("provinces"):
+		return
+	var same_act := str(next.get("scenario", "")) == str(view.get("scenario", "")) and int(next.get("turn", 0)) >= int(view.get("turn", 0))
+	if same_act:   # the campaign is over: the same game, finished
 		view = next
-		_apply_turn_map()
 		hud.show_view(view)
 		if _in_urbs and urbs != null:
 			urbs.set_play_view(view)
+		return
+	if _in_urbs:
+		await _leave_urbs()
+	_g1_visited.clear()
+	_g1_warned = -1
+	audio.set_era(str(next.get("music", "")))
+	await _on_loaded(next)
 
 
 ## The tracker hides while the turn plays out on the map, a full screen or the menu is open,
@@ -1359,6 +1343,20 @@ func _g1_demo(kind: String) -> void:
 		MissionHud.load_fixture("campaign")
 		MissionHud.fixture = null
 	var demo: Dictionary = MissionHud.fixture_file.get("demo", {})
+	if kind == "first_steps":   # the real engine: the Curia visited, a matter put to the Senate, the year ended
+		for i in 3:
+			await get_tree().process_frame
+		_g1_arrived("curia_hostilia")
+		var curia: Variant = (view.get("places", {}) as Dictionary).get("curia_hostilia") if view.get("places") is Dictionary else null
+		for entry in (curia.get("actions", []) if curia is Dictionary else []):
+			if str(entry.get("action", {}).get("kind", "")) == "senate":
+				_on_action(entry["action"])
+				break
+		_quick_turns = true
+		_on_end_turn()
+		_quick_turns = false
+		hud.dismiss_aftermath()   # as if the chapter's aftermath had been read
+		return
 	if kind == "steps_done":   # the first steps done (but the idea): Rome's council unfolds with its hint
 		for i in 3:
 			await get_tree().process_frame

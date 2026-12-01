@@ -78,7 +78,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 165.085,
+   "f3_ground_seconds": 126.832,
    "f3_houses": {
     "buildings": 18599,
     "counts": {
@@ -98,7 +98,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 107.458,
+    "seconds": 97.736,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -117,7 +117,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 155.989,
+   "f3_monuments_seconds": 136.229,
    "floating": [],
    "founded": [
     "aedes_dei_fidii on a 1.9 m foundation (temple_tuscan_small)",
@@ -169,7 +169,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 498.487,
+   "seconds": 418.398,
    "slopes": [
     {
      "drop": 1.94,
@@ -563,7 +563,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 88.259,
+   "f3_ground_seconds": 63.69,
    "f3_houses": {
     "buildings": 10070,
     "counts": {
@@ -583,7 +583,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 74.855,
+    "seconds": 66.035,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -602,7 +602,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 80.722,
+   "f3_monuments_seconds": 77.214,
    "floating": [],
    "founded": [
     "aedes_dei_fidii on a 1.9 m foundation (temple_tuscan_small)",
@@ -642,7 +642,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 279.384,
+   "seconds": 250.505,
    "slopes": [
     {
      "drop": 1.94,
@@ -914,7 +914,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 247.441,
+   "f3_ground_seconds": 150.194,
    "f3_houses": {
     "buildings": 19697,
     "counts": {
@@ -934,7 +934,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 151.3,
+    "seconds": 104.31,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -953,7 +953,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 267.089,
+   "f3_monuments_seconds": 187.576,
    "floating": [],
    "founded": [
     "aedes_apollinis_palatini on a 1.2 m foundation (temple_hexastyle_corinthian_marble)",
@@ -1023,7 +1023,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 776.422,
+   "seconds": 517.701,
    "slopes": [
     {
      "drop": 1.21,
@@ -1612,7 +1612,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 40.285,
+   "f3_ground_seconds": 51.223,
    "f3_houses": {
     "buildings": 3833,
     "counts": {
@@ -1632,7 +1632,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 60.405,
+    "seconds": 76.114,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -1651,7 +1651,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 21.129,
+   "f3_monuments_seconds": 23.551,
    "floating": [],
    "founded": [
     "aedes_dei_fidii on a 1.9 m foundation (temple_tuscan_small)",
@@ -1682,7 +1682,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 145.444,
+   "seconds": 178.825,
    "slopes": [
     {
      "drop": 1.94,
@@ -1846,7 +1846,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 215.751,
+   "f3_ground_seconds": 153.642,
    "f3_houses": {
     "buildings": 20040,
     "counts": {
@@ -1866,7 +1866,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 148.764,
+    "seconds": 103.603,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -1885,7 +1885,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 233.002,
+   "f3_monuments_seconds": 170.637,
    "floating": [],
    "founded": [
     "aedes_dei_fidii on a 1.9 m foundation (temple_tuscan_small)",
@@ -1952,7 +1952,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 703.864,
+   "seconds": 491.994,
    "slopes": [
     {
      "drop": 1.94,
@@ -2504,7 +2504,7 @@
    "chunk_seams": [],
    "coplanar": [],
    "empty_terraces": [],
-   "f3_ground_seconds": 38.908,
+   "f3_ground_seconds": 39.956,
    "f3_houses": {
     "buildings": 2030,
     "counts": {
@@ -2524,7 +2524,7 @@
      "tree_street": 0,
      "tree_wall": 0
     },
-    "seconds": 49.134,
+    "seconds": 68.58,
     "worst": {
      "awning_pole": [],
      "house_base": [],
@@ -2543,7 +2543,7 @@
      "tree_wall": []
     }
    },
-   "f3_monuments_seconds": 16.435,
+   "f3_monuments_seconds": 17.702,
    "floating": [],
    "founded": [
     "aedes_fortunae_matris_matutae on a 3.2 m foundation (temple_tetrastyle_ionic)",
@@ -2574,7 +2574,7 @@
    "parts_floating": [],
    "parts_sunk": [],
    "platform_steps": [],
-   "seconds": 121.693,
+   "seconds": 135.679,
    "slopes": [
     {
      "drop": 3.23,
