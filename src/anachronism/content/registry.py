@@ -9,6 +9,7 @@ from anachronism.content.schema import (
     AlmanacEntry,
     Battle,
     Building,
+    Campaign,
     Chapter,
     CityTimeline,
     CivDefinition,
@@ -104,6 +105,7 @@ class Registry:
     treaties: dict[str, AllyTreaty] = field(default_factory=dict)
     colonies: dict[str, ColonyFoundation] = field(default_factory=dict)
     provinciae: dict[str, ProvinciaDefinition] = field(default_factory=dict)
+    campaigns: dict[str, Campaign] = field(default_factory=dict)  # G1 (D-307)
     origins: dict[tuple[str, str], str] = field(default_factory=dict)
     invalid: dict[str, set[str]] = field(default_factory=dict)
     """Ids of items that exist but failed validation (already reported), per kind."""

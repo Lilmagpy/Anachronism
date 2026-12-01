@@ -6,6 +6,7 @@ from typing import Any
 
 from pydantic import TypeAdapter
 
+from anachronism.content.schema.acts import Campaign  # G1: the guided campaign (D-307)
 from anachronism.content.schema.base import Frozen, Identifier, Positive
 from anachronism.content.schema.battles import Battle
 from anachronism.content.schema.buildings import Building
@@ -120,6 +121,7 @@ LIST_KINDS: dict[str, type[Frozen]] = {
     "treaties": AllyTreaty,
     "colonies": ColonyFoundation,
     "provinciae": ProvinciaDefinition,
+    "campaigns": Campaign,  # G1: the guided campaign (D-307)
 }
 """Kinds holding a list of items with ids; each item is validated on its own."""
 

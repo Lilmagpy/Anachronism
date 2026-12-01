@@ -25,6 +25,7 @@ from anachronism.content.schema import (
     AlmanacEntry,
     Battle,
     Building,
+    Campaign,
     Chapter,
     CityTimeline,
     CivDefinition,
@@ -111,6 +112,8 @@ class Content:
     treaties: Mapping[str, AllyTreaty] = field(default_factory=dict)
     colonies: Mapping[str, ColonyFoundation] = field(default_factory=dict)
     provinciae: Mapping[str, ProvinciaDefinition] = field(default_factory=dict)
+    campaigns: Mapping[str, Campaign] = field(default_factory=dict)
+    """G1: the guided campaigns (D-307), by id."""
 
 
 @dataclass(frozen=True)
@@ -217,6 +220,7 @@ def load_content(pack_ids: Sequence[str] | None = None, root: Path = PACKS_DIR) 
         treaties=registry.treaties,
         colonies=registry.colonies,
         provinciae=registry.provinciae,
+        campaigns=registry.campaigns,  # G1 (D-307)
         digest=digest.hexdigest(),
     )
 

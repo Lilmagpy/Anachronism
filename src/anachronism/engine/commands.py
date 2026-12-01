@@ -54,6 +54,7 @@ from anachronism.engine.actions import (
     SpreadRumours,
     StartProject,
     Unqueue,
+    Visit,
     VowTemple,
 )
 from anachronism.engine.armies import apply_orders
@@ -64,6 +65,7 @@ from anachronism.engine.decrees import apply_decree
 from anachronism.engine.dilemmas import answer
 from anachronism.engine.diplomacy import apply_diplomacy
 from anachronism.engine.events import EventLog
+from anachronism.engine.goals import after_action, visit  # G1 (D-307)
 from anachronism.engine.judge import apply_ruling
 from anachronism.engine.offers import respond
 from anachronism.engine.projects import begin_project, hasten
@@ -82,6 +84,7 @@ def apply_action(state: GameState, action: Action) -> tuple[GameState, LoggedAct
     ok, message = _apply(new, action)
     logged = LoggedAction(turn=new.turn, action=action, ok=ok, message=message)
     new.action_log.append(logged)
+    after_action(new, action, ok)  # G1: the campaign's missions, Glory and Liberty
     return new, logged
 
 
@@ -112,6 +115,8 @@ def _apply(state: GameState, action: Action) -> tuple[bool, str]:
         if isinstance(action, RaiseArmy) and civ.id == state.player_civ:  # F2 places: the dilectus
             return _levy(state, action)
         return apply_orders(state, action)
+    if isinstance(action, Visit):  # G1 (D-307)
+        return visit(state, action.monument_id)
     if isinstance(action, Contio):  # F2 places
         return city_acts.apply_contio(state, action)
     if isinstance(action, VowTemple):

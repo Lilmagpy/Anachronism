@@ -12,6 +12,7 @@ from anachronism.content.schema import (
     NUMERIC_EFFECTS,
     SPECIAL_SPEAKERS,
     EffectType,
+    Objective,
     Scenario,
     ScriptGoal,
     Stage,
@@ -36,6 +37,7 @@ def cross_reference_issues(registry: Registry) -> list[ContentIssue]:
         *_building_issues(registry),
         *_tech_building_issues(registry),
         *_chapter_issues(registry),
+        *_campaign_issues(registry),  # G1 (D-307)
         *_tactic_issues(registry),
         *_formation_issues(registry),
         *_battle_issues(registry),
@@ -706,3 +708,78 @@ def _republic_issues(registry: Registry) -> list[ContentIssue]:
                 if holder.gens is not None and registry.is_unknown("gentes", holder.gens):
                     issues.append(ContentIssue(where, label, f"unknown gens {holder.gens!r}"))
     return issues
+
+
+def _campaign_issues(registry: Registry) -> list[ContentIssue]:
+    """The guided campaign (G1, D-307): real scenarios, chapters, choices, places and laws."""
+    issues: list[ContentIssue] = []
+    laws = {
+        law.id for law in (registry.republic_rules.senate.laws if registry.republic_rules else ())
+    }
+    for campaign in registry.campaigns.values():
+        where = registry.origin("campaigns", campaign.id)
+
+        def bad(message: str, label: str, where: str = where) -> None:
+            issues.append(ContentIssue(where, label, message))
+
+        for effect in campaign.chapter_effects:
+            chapter = registry.chapters.get(effect.chapter)
+            if chapter is None:
+                bad(f"unknown chapter {effect.chapter!r}", f"campaigns ({campaign.id})")
+            elif effect.choice >= len(chapter.choices):
+                bad(f"{effect.chapter} has no choice {effect.choice}", f"campaigns ({campaign.id})")
+        for law_effect in campaign.law_effects:
+            if registry.republic_rules is not None and law_effect.law not in laws:
+                bad(f"unknown law {law_effect.law!r}", f"campaigns ({campaign.id})")
+        for act in campaign.acts:
+            scenario = registry.scenarios.get(act.scenario)
+            label = f"campaigns ({campaign.id}).{act.id}"
+            if scenario is None:
+                if registry.is_unknown("scenarios", act.scenario):
+                    bad(f"unknown scenario {act.scenario!r}", label)
+                continue
+            if scenario.start_year != act.from_year:
+                bad(f"{act.scenario} starts in {scenario.start_year}, not {act.from_year}", label)
+            if campaign.player_civ not in scenario.civs:
+                bad(f"{campaign.player_civ!r} is not a state in {act.scenario}", label)
+            places = {p for start in scenario.civs.values() for p in start.provinces}
+            places |= set(scenario.unowned)
+            for objective in act.objectives:
+                _objective_issues(registry, act.scenario, places, laws, objective, label, bad)
+    return issues
+
+
+def _objective_issues(
+    registry: Registry,
+    scenario: str,
+    places: set[str],
+    laws: set[str],
+    objective: Objective,
+    label: str,
+    bad: Callable[[str, str], None],
+) -> None:
+    label = f"{label}.{objective.id}"
+    spot = objective.where
+    if spot.monument_id and registry.monuments and spot.monument_id not in registry.monuments:
+        bad(f"unknown monument {spot.monument_id!r}", label)
+    if spot.province_id and spot.province_id not in places:
+        bad(f"province {spot.province_id!r} is not on the map of {scenario}", label)
+    conditions = [objective.condition, *objective.condition.any]
+    for condition in conditions:
+        if condition.kind == "chapter_choice":
+            chapter = registry.chapters.get(condition.chapter or "")
+            if chapter is None or chapter.scenario != scenario:
+                bad(f"chapter {condition.chapter!r} is not one of {scenario}'s", label)
+            elif any(i >= len(chapter.choices) for i in condition.choices):
+                bad(f"{condition.chapter} has no such choice {condition.choices}", label)
+        if condition.province and condition.province not in places:
+            bad(f"province {condition.province!r} is not on the map of {scenario}", label)
+        monument = condition.monument
+        if monument and registry.monuments and monument not in registry.monuments:
+            bad(f"unknown monument {monument!r}", label)
+        if condition.law and registry.republic_rules is not None and condition.law not in laws:
+            bad(f"unknown law {condition.law!r}", label)
+        civ = condition.civ
+        scen = registry.scenarios.get(scenario)
+        if civ and scen is not None and civ not in scen.civs:
+            bad(f"{civ!r} is not a state in {scenario}", label)

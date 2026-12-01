@@ -56,6 +56,7 @@ from anachronism.engine.tech import describe_blockers, feasibility, is_adopted
 from anachronism.engine.timeflow import per_turn, turns_for
 from anachronism.engine.victory import progress
 from anachronism.engine.war import defence_bp, fronts
+from anachronism.tools.campaign_view import campaign_view  # G1 (D-307)
 from anachronism.tools.city_view import city_view
 from anachronism.tools.console import describe_effect
 from anachronism.tools.italy_view import italy_view  # F1 italy
@@ -166,6 +167,7 @@ def build_view(state: GameState, events: list[Event] | None = None) -> dict[str,
         "rome_society": rome_society_view(state),  # F1 rome_society (R4)
         "italy": italy_view(state),  # F1 italy
         "places": places_view(state),  # F2 places: what the player can do where in Rome (D-304)
+        "campaign": campaign_view(state),  # G1: Glory, Liberty, the act and its missions (D-307)
         "wars": fronts(state),
         "armies": _armies(state),
         "tactics": _tactics(state),

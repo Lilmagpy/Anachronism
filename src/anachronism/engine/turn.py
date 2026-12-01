@@ -15,6 +15,7 @@ from anachronism.engine.economy import run_economy
 from anachronism.engine.effects import Effects, civ_effects
 from anachronism.engine.events import EventLog
 from anachronism.engine.fixed import BP, apply_bp, clamp
+from anachronism.engine.goals import after_turn, before_turn  # G1 (D-307)
 from anachronism.engine.happenings import strike
 from anachronism.engine.intelligence import gather, rival_spies
 from anachronism.engine.navies import admiralty, blockades, fleet_upkeep, sail
@@ -43,6 +44,7 @@ def end_turn(state: GameState) -> tuple[GameState, list[Event]]:
     so the same state always produces the same next state.
     """
     new = state.model_copy(deep=True)
+    before_turn(new)  # G1: in the campaign the consuls hold the levy when Rome is in danger
     rng = GameRng(new.rng)
     events = EventLog(turn=state.turn + 1, year=state.year)
     effects_by_civ: dict[str, Effects] = {}
@@ -107,6 +109,7 @@ def end_turn(state: GameState) -> tuple[GameState, list[Event]]:
         new.civs[civ_id].history.append(snapshot(new, civ_id))
     check_outcome(new, events)
     new.events.extend(events.items)
+    after_turn(new, state.year)  # G1: Glory, Liberty and the act's missions
     return new, events.items
 
 
