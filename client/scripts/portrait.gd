@@ -65,7 +65,41 @@ func setup(civ: Dictionary) -> void:
 	_roll(civ_id)
 	var path := "res://portraits/%s.png" % civ_id
 	_image = load(path) if ResourceLoader.exists(path) else null
+	if _image == null:
+		_image = painted(civ_id, str(civ.get("art", "")))
 	queue_redraw()
+
+
+## Painted portraits (docs/ART_PROMPTS.md) live in res://art/portraits/: adviser_<role>,
+## narrator_<name> and person_<person id>. A caller may name one outright ("art"); otherwise
+## the part of the id after the civilisation ("rome_pontifex", "campaign_augur") is looked up.
+const ART_ALIASES := {
+	"augur": "adviser_diviner", "diviner": "adviser_diviner", "scholar": "adviser_scholar",
+	"steward": "adviser_steward", "quaestor": "adviser_steward", "general": "adviser_general",
+	"pontifex": "adviser_pontifex", "censor": "adviser_censor", "princeps": "adviser_princeps",
+	"princeps of the senate": "adviser_princeps", "tribune": "adviser_tribune",
+	"a tribune of the plebs": "adviser_tribune", "camillus": "narrator_camillus",
+	"cicero": "narrator_cicero",
+}
+
+
+static func painted(id: String, art := "") -> Texture2D:
+	var keys: Array[String] = []
+	if art != "":
+		keys.append(art)
+	var who := id.to_lower()
+	var cut := who.find("_")
+	if cut >= 0:
+		who = who.substr(cut + 1)
+	who = who.trim_prefix("the ").strip_edges()
+	if ART_ALIASES.has(who):
+		keys.append(str(ART_ALIASES[who]))
+	keys.append("person_" + who)
+	for key in keys:
+		var p := "res://art/portraits/%s.png" % key
+		if ResourceLoader.exists(p):
+			return load(p)
+	return null
 
 
 ## The same id always rolls the same face.
