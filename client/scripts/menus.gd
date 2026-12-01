@@ -29,9 +29,14 @@ var chronicle := true   ## follow history in chapters (D-120), where the state h
 
 func show_title() -> void:
 	_clear()
+	# --- art (begin): the painted title picture behind the menu, when the owner's art is in
+	var painting := painted_scene("title_rome")
+	if painting != null:
+		_root.add_child(painting)
+	# --- art (end)
 	var shade := ColorRect.new()
 	shade.set_anchors_preset(Control.PRESET_FULL_RECT)
-	shade.color = Color(0.05, 0.03, 0.02, 0.35)
+	shade.color = Color(0.05, 0.03, 0.02, 0.35 if painting == null else 0.45)
 	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(shade)
 	var column := VBoxContainer.new()
@@ -332,3 +337,20 @@ func _clear() -> void:
 	for child in _root.get_children():
 		_root.remove_child(child)
 		child.queue_free()
+
+
+# --- art (begin)
+## A painted scene (res://art/scenes/<name>.jpg) filling the screen, cropped to cover it; null
+## when the picture is not in the game yet.
+static func painted_scene(name: String) -> TextureRect:
+	var path := "res://art/scenes/%s.jpg" % name
+	if not ResourceLoader.exists(path):
+		return null
+	var picture := TextureRect.new()
+	picture.texture = load(path)
+	picture.set_anchors_preset(Control.PRESET_FULL_RECT)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_COVERED
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return picture
+# --- art (end)

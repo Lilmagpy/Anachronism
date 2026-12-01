@@ -88,18 +88,65 @@ static func painted(id: String, art := "") -> Texture2D:
 	if art != "":
 		keys.append(art)
 	var who := id.to_lower()
-	var cut := who.find("_")
+	var cut := who.rfind("_")   # civilisation ids have underscores, names do not
 	if cut >= 0:
 		who = who.substr(cut + 1)
 	who = who.trim_prefix("the ").strip_edges()
 	if ART_ALIASES.has(who):
 		keys.append(str(ART_ALIASES[who]))
 	keys.append("person_" + who)
+	var named := _by_name(who)
+	if named != "":
+		keys.append(named)
 	for key in keys:
-		var p := "res://art/portraits/%s.png" % key
-		if ResourceLoader.exists(p):
-			return load(p)
+		for ext in [".jpg", ".png"]:
+			var p := "res://art/portraits/%s%s" % [key, ext]
+			if ResourceLoader.exists(p):
+				return load(p)
 	return null
+
+
+static var _names: Dictionary = {}   ## art key -> [name words], from client/data/portraits.json
+
+
+## The painted portrait whose person a speaker's name points to: every word of the name must
+## be one of the person's (so "Lucius Junius Brutus" and "Titus Manlius" find theirs), and
+## only one painted person may fit, or none is used.
+static func _by_name(who: String) -> String:
+	if _names.is_empty():
+		var f := FileAccess.open("res://data/portraits.json", FileAccess.READ)
+		if f == null:
+			return ""
+		var data: Variant = JSON.parse_string(f.get_as_text())
+		if not data is Dictionary:
+			return ""
+		for key in data:
+			var sets: Array = []
+			for name in data[key]:
+				sets.append(_words(str(name)))
+			_names[key] = sets
+	var mine := _words(who)
+	if mine.is_empty():
+		return ""
+	for key in _names:   # the whole name first: Gaius Iulius Caesar, not his heir
+		for theirs: Array in _names[key]:
+			if theirs == mine:
+				return key
+	var found := ""
+	for key in _names:
+		for theirs: Array in _names[key]:
+			if mine.all(func(w: String) -> bool: return w in theirs):
+				if found != "" and found != key:
+					return ""
+				found = key
+	return found
+
+
+static func _words(text: String) -> Array:
+	var out: Array = []
+	for w in text.to_lower().replace("j", "i").replace(".", " ").replace(",", " ").split(" ", false):
+		out.append(w)
+	return out
 
 
 ## The same id always rolls the same face.
