@@ -30,6 +30,11 @@ campaigns:
     # 27 BC: the victor of the civil wars makes himself master of the state (Res Gestae 34;
     # Cassius Dio 53.2-16). Each civil war fought in the campaign costs Liberty at the very end.
     reckoning: {per_civil_war: -12, text: "The victor of the civil wars takes the state"}
+    # Difficulty: Normal is the data as written. The rival courts' aggression and army sizes are
+    # the core rules' difficulty (core/rules.yaml); here, the Republic's own.
+    difficulty:
+      easy: {liberty_losses_pct: 70, liberty_gains_pct: 130, act_lost: {glory: -10, liberty: 0}}
+      hard: {liberty_losses_pct: 130, liberty_gains_pct: 80, act_lost: {glory: -20, liberty: -4}, consuls_levy: false}
     endings:
       act_won_title: "Act {n} won: {act}"
       act_won_text: "Every main mission of the act is done. Rome remembers who held it together."
@@ -80,7 +85,8 @@ campaigns:
       strife: -1
       strife_unrest_bp: 7000
       anarchy: -1
-      concord: 0
+      concord: 1
+      concord_years: 5  # a calm lustrum (five years, the censors' cycle) gives back a point
       concord_unrest_bp: 3000
       social_war: -5
       citizenship: 5

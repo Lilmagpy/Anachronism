@@ -268,7 +268,9 @@ class LibertyRules(Frozen):
     anarchy: Delta = 0
     """A year without curule magistrates."""
     concord: Delta = 0
-    """A year of concord: no loss of Liberty, unrest below ``concord_unrest_bp``."""
+    """Gained for every ``concord_years`` calm years in a row: years with no loss of Liberty
+    and unrest below ``concord_unrest_bp`` (power passing in peace)."""
+    concord_years: Annotated[int, Field(ge=1, le=50)] = 1
     concord_unrest_bp: Annotated[int, Field(ge=0, le=10_000)] = 3000
     social_war: Delta = 0
     citizenship: Delta = 0
@@ -279,6 +281,21 @@ class Swing(Frozen):
 
     glory: GloryDelta = 0
     liberty: Delta = 0
+
+
+class Difficulty(Frozen):
+    """How a difficulty level changes the campaign (``normal`` is the data as written).
+
+    Rival courts' aggression and the size of their armies are the core rules' difficulty
+    (``rules.rivals.difficulty``); here are the Republic's own: how hard each blow to Liberty
+    lands, how much each safeguard gives back, and the cost of a lost act.
+    """
+
+    liberty_losses_pct: Annotated[int, Field(ge=10, le=300)] = 100
+    liberty_gains_pct: Annotated[int, Field(ge=10, le=300)] = 100
+    act_lost: Swing | None = None
+    consuls_levy: bool | None = None
+    """``False``: the consuls do not raise men on their own (the player must)."""
 
 
 class Endings(Frozen):
@@ -343,6 +360,8 @@ class Campaign(Frozen):
     act_won: Swing = Swing()
     act_lost: Swing = Swing()
     endings: Endings = Endings()
+    difficulty: dict[Identifier, Difficulty] = Field(default_factory=dict)
+    """Difficulty level (``easy``, ``hard``) -> what it changes; ``normal`` changes nothing."""
     reckoning: Reckoning = Reckoning()
     gold_provinces: tuple[Identifier, ...] = ()
     """Gold: Rome holds every one of these at the end (the Mediterranean's coasts)."""

@@ -1279,12 +1279,101 @@ def _threats(state: GameState, civ_id: str) -> list[Army]:
     )
 
 
+def capital_in_danger(state: GameState, civ_id: str) -> bool:
+    """True when an enemy can reach this state's capital (G1 round 2).
+
+    An enemy army stands in the capital, or in the state's own land next to it, or is
+    marching on it; or the capital itself is in an enemy's hands.
+    """
+    home = state.civs[civ_id].capital
+    if home not in state.provinces:
+        return False
+    enemies = set(at_war(state, civ_id))
+    if not enemies:
+        return False
+    owner = state.provinces[home].owner
+    if owner != civ_id and owner in enemies:
+        return True
+    near = set(state.world.geography[home].neighbours)
+    for army in state.armies.values():
+        if army.owner not in enemies:
+            continue
+        if army.province == home or army.target == home:
+            return True
+        if army.province in near and state.provinces[army.province].owner == civ_id:
+            return True
+    return False
+
+
+def guard_capital(state: GameState, civ_id: str) -> bool:
+    """When an enemy can reach the capital, the state's armies come home (G1 round 2).
+
+    Every idle army (and, for a court the game plays, every army on campaign) marches to
+    the capital to relieve it, or to take it back if it has fallen; armies in the capital
+    stay. A garrison told to hold its ground stays where it is, and the player's own orders
+    (an army with a destination) always stand. Returns True if the capital is in danger.
+    """
+    if not capital_in_danger(state, civ_id):
+        return False
+    home = state.civs[civ_id].capital
+    player = civ_id == state.player_civ
+    if state.provinces[home].owner == civ_id:
+        _match_threat(state, civ_id, home)
+    for army in sorted(state.armies.values(), key=lambda a: a.id):
+        if army.owner != civ_id or army.contract or army.stance == "hold":
+            continue
+        if army.province == home:
+            if not player:
+                army.target = None  # the court keeps it at home
+            continue
+        free = army.target is None or not player
+        if free and route(state, civ_id, army.province, home):
+            army.target = home
+            if army.stance == "pillage":
+                army.stance = "defend"
+    return True
+
+
+def _match_threat(state: GameState, civ_id: str, home: str) -> None:
+    """The city under threat calls its men to arms: enough to outnumber the enemy near it.
+
+    Paid like any levy (at most half the treasury) and, for Rome, drawn from the men the
+    census lets it levy (``legions.levy``).
+    """
+    rules = state.world.rules.armies
+    enemies = set(at_war(state, civ_id))
+    near = {home, *state.world.geography[home].neighbours}
+    theirs = sum(
+        a.men
+        for a in state.armies.values()
+        if a.owner in enemies and (a.province in near or a.target == home)
+    )
+    ours = sum(
+        a.men
+        for a in state.armies.values()
+        if a.owner == civ_id and (a.province == home or a.target == home)
+    )
+    need = theirs * 2 - ours
+    civ = state.civs[civ_id]
+    per_k = max(1, sum(raise_cost(state, composition(state, civ_id, 1000))))
+    men = min(need, civ.stockpiles.wealth // 2 * 1000 // per_k)
+    if men >= rules.min_army:
+        raise_army(state, civ_id, home, men)
+
+
 def defend(state: GameState, civ_id: str) -> None:
-    """Armies set to defend march on invaders in their own land."""
+    """Armies set to defend march on invaders in their own land.
+
+    While an enemy can reach the capital, the armies in it do not leave (G1 round 2).
+    """
     threats = _threats(state, civ_id)
     if not threats:
         return
+    home = state.civs[civ_id].capital
+    keep_home = capital_in_danger(state, civ_id)
     for army in sorted(state.armies.values(), key=lambda a: a.id):
+        if keep_home and army.province == home:
+            continue
         if army.owner == civ_id and army.target is None and army.stance == "defend":
             nearest = min(
                 threats,
@@ -1349,15 +1438,37 @@ def odds(state: GameState, mine: list[Army], theirs: list[Army], province_id: st
     return attack * BP // max(1, defend_power)
 
 
+def _call_up(state: GameState, civ_id: str, seat: str) -> None:
+    """Raise men at ``seat`` up to the state's wartime (or peacetime) strength.
+
+    At most half the treasury is spent.
+    """
+    rules = state.world.rules.armies
+    civ = state.civs[civ_id]
+    want_bp = rules.war_army_bp if at_war(state, civ_id) else rules.peace_army_bp
+    want = apply_bp(apply_bp(state.population(civ_id), want_bp), civ.martial_bp)
+    if civ_id != state.player_civ:  # the difficulty: rival courts keep larger or smaller hosts
+        want = apply_bp(want, state.world.rules.rivals.army_bp)
+    have = under_arms(state, civ_id)
+    if have < want * 8 // 10:
+        spare = civ.stockpiles.wealth // 2  # half the treasury kept for other needs
+        per_k = max(1, sum(raise_cost(state, composition(state, civ_id, 1000))))
+        men = min(want - have, spare * 1000 // per_k)
+        if men >= rules.min_army:
+            raise_army(state, civ_id, seat, men)
+
+
 def command(state: GameState, strengths: dict[str, int]) -> None:
     """Rival courts raise, mass and direct their armies; every defender meets invaders."""
-    rules = state.world.rules.armies
     merge(state)
     grace = state.turn < state.world.rules.rivals.player_grace_turns
     for civ_id in sorted(state.civs):
         if not alive(state, civ_id):
             continue
         if civ_id == state.player_civ:
+            # G1 round 2: with an enemy at the gates the city arms itself, as a court's does,
+            # and idle armies come home to relieve it; otherwise the player commands
+            guard_capital(state, civ_id)
             defend(state, civ_id)
             continue
         civ = state.civs[civ_id]
@@ -1368,20 +1479,15 @@ def command(state: GameState, strengths: dict[str, int]) -> None:
             if army.owner == civ_id and army.engage != "last_man":
                 army.engage = engage
         enemies = at_war(state, civ_id)
-        want_bp = rules.war_army_bp if enemies else rules.peace_army_bp
-        want = apply_bp(apply_bp(state.population(civ_id), want_bp), civ.martial_bp)
-        have = under_arms(state, civ_id)
         seat = civ.capital if civ.capital in state.provinces else state.owned_provinces(civ_id)[0]
-        if have < want * 8 // 10:
-            spare = civ.stockpiles.wealth // 2  # half the treasury kept for other needs
-            per_k = max(1, sum(raise_cost(state, composition(state, civ_id, 1000))))
-            men = min(want - have, spare * 1000 // per_k)
-            if men >= rules.min_army:
-                raise_army(state, civ_id, seat, men)
+        _call_up(state, civ_id, seat)
         mine = sorted(
             (a for a in state.armies.values() if a.owner == civ_id), key=lambda a: (-a.men, a.id)
         )
         if not mine:
+            continue
+        if guard_capital(state, civ_id):  # G1 round 2: the capital first
+            defend(state, civ_id)
             continue
         threats = _threats(state, civ_id)
         main = mine[0]

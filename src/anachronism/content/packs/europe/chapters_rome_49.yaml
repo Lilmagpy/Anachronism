@@ -413,7 +413,8 @@ chapters:
     title: "The Ides of March"
     place: "The Hall of Pompey"
     speaker: ruler
-    after: [r49_munda]
+    # G1 round 2: opens whether or not the civil war was fought: Caesar holds power in 44 either
+    # way (Suetonius, Julius 76-80, unverified), so the Ides stay reachable after a peace.
     needs_alive: [e1_caesar]
     story: >-
       Caesar has held the dictatorship for life, a statue among those of the kings, a golden throne in the House, temples and altars
@@ -702,7 +703,9 @@ chapters:
           The battle is long and level until Cleopatra's sixty ships hoist their sails and make off through the middle of the fleet. Antony
           follows her and leaves his own men fighting. Plutarch says no more than five thousand died, but three hundred ships were
           taken and nineteen undefeated legions left leaderless.
-        deeds: {conquer: [ptolemaic], ships: 60}
+        # Actium (September 31) did not end the kingdom: Alexandria fell in August 30 (Cassius
+        # Dio 51.9-15, unverified), told in the next chapter, which needs the Ptolemies alive.
+        deeds: {ships: 60}
       - label: "Blockade the gulf and wait for the army to desert"
         wealth_bp: -400
         legitimacy_bp: 200
@@ -774,7 +777,8 @@ chapters:
     title: "The Settlement"
     place: "The Senate House"
     speaker: ruler
-    after: [r49_egypt_falls]
+    # G1 round 2: no 'after': in January 27 the question of who commands the armies came before
+    # the Senate whatever the road there (Cassius Dio 53.2-12), so the Settlement always opens.
     story: >-
       In the year of Caesar's seventh consulship and Agrippa's third, Octavian is to give up what he holds (Dio gives him a speech to that effect). Dio gives him a speech: Fortune has restored peace
       without treachery and harmony without faction; "receive back also your liberty and the republic; take over the army and the

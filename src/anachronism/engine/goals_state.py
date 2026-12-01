@@ -128,5 +128,7 @@ class CampaignState(_Mutable):
     citizenship_seen: bool = False
     loyal_generals: list[str] = Field(default_factory=list)
     """Generals whose legions would follow them against Rome, already counted (sorted)."""
+    calm_years: int = 0
+    """Calm years in a row toward the next gain of concord."""
     rome_lost_turns: int = 0
     """Turns in a row that Rome itself has been in an enemy's hands."""

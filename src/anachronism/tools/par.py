@@ -43,13 +43,20 @@ class DefaultHistory:
     final: GameState | None = None
     ends: list[GameState] = field(default_factory=list)
     """The game as each act ended (its outcome shown), in order."""
+    rome_taken: list[int] = field(default_factory=list)
+    """Years at whose end Rome itself was in an enemy's hands (default history: none)."""
 
 
-def play_default(content: Content, seed: int = PAR_SEED) -> DefaultHistory:
-    """Play the whole campaign with the player doing nothing."""
+def play_default(
+    content: Content, seed: int = PAR_SEED, act: str | None = None, *, chain: bool = True
+) -> DefaultHistory:
+    """Play the campaign with the player doing nothing.
+
+    From the first act (or ``act``) to the end, or with ``chain=False`` that one act only.
+    """
     campaign = _campaign(content)
     first = campaign.acts[0]
-    state = new_campaign(content, first.id, seed, campaign.id)
+    state = new_campaign(content, act or first.id, seed, campaign.id)
     result = DefaultHistory()
     while True:
         camp = state.campaign
@@ -58,11 +65,13 @@ def play_default(content: Content, seed: int = PAR_SEED) -> DefaultHistory:
             state, _ = end_turn(state)
             assert state.campaign is not None
             result.liberty[state.year - 1] = state.campaign.liberty
+            if state.campaign.rome_lost_turns:
+                result.rome_taken.append(state.year - 1)
             continue
         result.ends.append(state)
         outcome = camp.outcome
         result.acts.append((camp.act, outcome.kind, outcome.year, outcome.glory, outcome.liberty))
-        if outcome.next_act is None:
+        if outcome.next_act is None or not chain:
             break
         state = next_act(content, state)
         assert state.campaign is not None

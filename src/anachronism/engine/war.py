@@ -165,13 +165,17 @@ def settle(state: GameState, tired: str, other: str, events: EventLog) -> None:
     """The side worn out first sues for peace, giving up what the other's armies besiege.
 
     If that is all it has left, it bows as the other's tributary instead of vanishing. If
-    nothing of its land is under siege, it is plain peace.
+    nothing of its land is under siege, it is plain peace. A state never signs away its own
+    capital (G1 round 2): a city that must be taken is taken by storm or siege, not by treaty.
     """
+    capital = state.civs[tired].capital
     besieged = sorted(
         {
             army.province
             for army in state.armies.values()
-            if army.owner == other and state.provinces[army.province].owner == tired
+            if army.owner == other
+            and state.provinces[army.province].owner == tired
+            and army.province != capital
         }
     )
     if not besieged:

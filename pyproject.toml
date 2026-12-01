@@ -78,4 +78,5 @@ plugins = ["pydantic.mypy"]
 testpaths = ["tests"]
 addopts = ["-ra", "--strict-markers", "--strict-config", "--import-mode=importlib"]
 xfail_strict = true
+markers = ["slow: long runs, skipped unless ANACHRONISM_SLOW=1 (e.g. every seed of the campaign)"]
 filterwarnings = ["error"]

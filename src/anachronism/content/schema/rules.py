@@ -6,7 +6,7 @@ All rates are basis points: 10_000 bp = 100%.
 
 from __future__ import annotations
 
-from typing import Self
+from typing import Annotated, Self
 
 from pydantic import Field, model_validator
 
@@ -239,6 +239,8 @@ class RivalRules(Frozen):
     envoy_offer_bp: Rate = 2500
     """Chance per decade that a rival court with something to propose sends envoys."""
     player_grace_turns: NonNegative = 2
+    army_bp: Annotated[int, Field(ge=1000, le=30_000)] = 10_000
+    """How large the armies rival courts keep, against their usual share (bp; G1 difficulty)."""
     """For this many opening turns the player loses no provinces in war (time to respond)."""
     war_losses_bp: Rate
     """Share of each frontier province's people lost per turn of war."""

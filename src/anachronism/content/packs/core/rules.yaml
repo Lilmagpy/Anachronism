@@ -155,5 +155,5 @@ rules:
     victory_margin_bp: 2000
   # Difficulty levels: overrides to the rival rules above ("normal" is the rules as written).
   difficulty:
-    easy: {aggressive_war_chance_bp: 1200, capture_per_excess_bp: 2500, player_grace_turns: 5, coalition_chance_bp: 700}
-    hard: {aggressive_war_chance_bp: 3500, capture_per_excess_bp: 5000, player_grace_turns: 1, coalition_chance_bp: 2500}
+    easy: {aggressive_war_chance_bp: 1200, capture_per_excess_bp: 2500, player_grace_turns: 5, coalition_chance_bp: 700, army_bp: 8500}
+    hard: {aggressive_war_chance_bp: 3500, capture_per_excess_bp: 5000, player_grace_turns: 1, coalition_chance_bp: 2500, army_bp: 12000}

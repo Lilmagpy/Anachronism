@@ -31,7 +31,7 @@ from anachronism.content.schema import (
     RelationStatus,
     Stage,
 )
-from anachronism.content.schema.acts import Act
+from anachronism.content.schema.acts import Act, Difficulty
 from anachronism.engine.actions import Action, ChooseChapter, GiveGames, RaiseArmy, Visit
 from anachronism.engine.armies import apply_orders, under_arms
 from anachronism.engine.campaign import PASSED_OVER
@@ -207,7 +207,10 @@ def before_turn(state: GameState) -> None:
     save it. The player's own orders always stand; only idle armies are sent.
     """
     campaign = state.world.campaign
-    if not active(state) or campaign is None or not campaign.consuls_levy:
+    if not active(state) or campaign is None:
+        return
+    levy = difficulty(state).consuls_levy
+    if not (campaign.consuls_levy if levy is None else levy):
         return
     me = state.player_civ
     if not at_war(state, me):
@@ -265,6 +268,7 @@ def _change(state: GameState, text: str, *, glory: int = 0, liberty: int = 0) ->
     """Move Glory and Liberty for a reason the player can read."""
     camp = state.campaign
     assert camp is not None
+    liberty = _scaled(state, liberty)
     if not glory and not liberty:
         return
     before = camp.liberty
@@ -281,6 +285,23 @@ def _change(state: GameState, text: str, *, glory: int = 0, liberty: int = 0) ->
     )
     camp.last.append(change)
     camp.fresh.append(change)
+
+
+def difficulty(state: GameState) -> Difficulty:
+    """What the game's difficulty level changes in the campaign (``normal``: nothing)."""
+    campaign = state.world.campaign
+    found = campaign.difficulty.get(state.world.difficulty) if campaign is not None else None
+    return found if found is not None else Difficulty()
+
+
+def _scaled(state: GameState, liberty: int) -> int:
+    """A change of Liberty as the difficulty has it: blows harder or softer, gains likewise."""
+    if not liberty:
+        return 0
+    level = difficulty(state)
+    pct = level.liberty_losses_pct if liberty < 0 else level.liberty_gains_pct
+    size = max(1, (abs(liberty) * pct + 50) // 100)
+    return size if liberty > 0 else -size
 
 
 def _sync(state: GameState, *, turn: bool = False) -> None:
@@ -487,7 +508,6 @@ def _yearly_liberty(state: GameState, old_year: int) -> None:
         if delta:
             lines[text] = lines.get(text, 0) + delta
 
-    losses_before = sum(c.liberty for c in camp.last if c.liberty < 0)
     for year in range(old_year + 1, state.year + 1):
         if rep is not None:
             for m in _seated(state, year):
@@ -530,11 +550,18 @@ def _yearly_liberty(state: GameState, old_year: int) -> None:
         camp.revolts_seen = len(society.land.revolts)
     for text in sorted(lines, key=lambda t: (lines[t], t)):
         _change(state, text, liberty=lines[text])
-    losses = sum(c.liberty for c in camp.last if c.liberty < 0) - losses_before
     unrest = state.civs[state.player_civ].stats.unrest_bp
-    if not losses and not lines and unrest < rules.concord_unrest_bp and rules.concord:
-        years = state.year - old_year
-        _change(state, "Concord: power passes in peace", liberty=rules.concord * years)
+    calm = not any(c.liberty < 0 for c in camp.last)  # no blow to Liberty all year
+    if not rules.concord or not calm or unrest >= rules.concord_unrest_bp:
+        camp.calm_years = 0
+        return
+    camp.calm_years += state.year - old_year
+    gains = camp.calm_years // rules.concord_years
+    if gains:
+        camp.calm_years -= gains * rules.concord_years
+        _change(
+            state, "Concord: years of calm, power passing in peace", liberty=rules.concord * gains
+        )
 
 
 def _seated(state: GameState, year: int) -> list[Magistrate]:
@@ -797,7 +824,7 @@ def _end_act(state: GameState) -> None:
             item.state = "failed"
             item.year = state.year
     won = all(o.state == "done" for o in camp.objectives if defs[o.id].kind == "main")
-    swing = campaign.act_won if won else campaign.act_lost
+    swing = campaign.act_won if won else (difficulty(state).act_lost or campaign.act_lost)
     _change(
         state,
         f"Act {_numeral(act.n)} {'won' if won else 'lost'}",

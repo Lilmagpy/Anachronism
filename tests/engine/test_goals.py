@@ -295,6 +295,31 @@ def test_default_history_loses_liberty_near_27_bc(default_history: DefaultHistor
     assert all(lib > 0 for year, lib in default_history.liberty.items() if year < -60)
 
 
+def test_rome_is_never_taken_in_default_history(default_history: DefaultHistory) -> None:
+    assert default_history.rome_taken == []
+
+
+@pytest.mark.parametrize(("seed", "act"), [(2, None), (3, "act3"), (3, "act4"), (3, "act5")])
+def test_rome_stands_when_the_player_does_nothing(
+    content: Content, seed: int, act: str | None
+) -> None:
+    """The armies relieve their own capital and the city arms itself (G1 round 2)."""
+    history = play_default(content, seed, act, chain=act is None)
+    assert history.rome_taken == [], (seed, act, history.rome_taken)
+    assert all(kind != "lost" or liberty == 0 for _, kind, _, _, liberty in history.acts)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("seed", [1, 2, 3, 4, 5, 6])
+def test_rome_stands_on_every_seed(content: Content, seed: int) -> None:
+    """The whole campaign, and each act started directly, on six seeds (ANACHRONISM_SLOW=1)."""
+    history = play_default(content, seed)
+    assert history.rome_taken == [], (seed, history.rome_taken)
+    for act in [f"act{n}" for n in range(1, 7)]:
+        alone = play_default(content, seed, act, chain=False)
+        assert alone.rome_taken == [], (seed, act, alone.rome_taken)
+
+
 def test_the_par_in_the_data_is_what_default_history_earns(
     default_history: DefaultHistory,
 ) -> None:
