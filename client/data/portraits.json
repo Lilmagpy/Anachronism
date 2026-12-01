@@ -40,8 +40,14 @@
  "foe_vercingetorix": [
   "Vercingetorix"
  ],
+ "person_a_gabinius": [
+  "Aulus Gabinius"
+ ],
  "person_ap_claudius_caecus": [
   "Appius Claudius Caecus"
+ ],
+ "person_c_claudius_marcellus_49": [
+  "Gaius Claudius Marcellus"
  ],
  "person_c_claudius_nero": [
   "Gaius Claudius Nero"
@@ -79,6 +85,9 @@
  "person_l_aemilius_paullus_macedonicus": [
   "Lucius Aemilius Paullus"
  ],
+ "person_l_calpurnius_piso_caesoninus": [
+  "Lucius Calpurnius Piso Caesoninus"
+ ],
  "person_l_cornelius_scipio_asiaticus": [
   "Lucius Cornelius Scipio Asiaticus"
  ],
@@ -96,6 +105,9 @@
  ],
  "person_m_antonius": [
   "Marcus Antonius"
+ ],
+ "person_m_calpurnius_bibulus": [
+  "Marcus Calpurnius Bibulus"
  ],
  "person_m_furius_camillus": [
   "Marcus Furius Camillus"
@@ -120,6 +132,9 @@
  ],
  "person_m_valerius_corvus": [
   "Marcus Valerius Corvus"
+ ],
+ "person_m_valerius_messalla_corvinus": [
+  "Marcus Valerius Messalla Corvinus"
  ],
  "person_p_cornelius_scipio_aemilianus": [
   "Publius Cornelius Scipio Aemilianus"
@@ -147,6 +162,9 @@
  ],
  "person_q_publilius_philo": [
   "Quintus Publilius Philo"
+ ],
+ "person_ser_sulpicius_rufus": [
+  "Servius Sulpicius Rufus"
  ],
  "person_sp_postumius_albinus_321": [
   "Spurius Postumius Albinus Caudinus"
