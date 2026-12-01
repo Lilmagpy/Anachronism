@@ -65,6 +65,9 @@ var _busy_label := Label.new()
 var _idea: Control
 var _watching := false
 var _inside := false
+# --- G1 play (begin): main.gd's End-year gate; true when it showed its own deadline warning instead
+var g1_gate: Callable
+# --- G1 play (end)
 
 
 func _ready() -> void:
@@ -492,6 +495,10 @@ func set_end_year_text(text: String) -> void:
 func ask_end_year() -> void:
 	if (_confirm != null and is_instance_valid(_confirm)) or not bool(_end.get_meta("shown", false)):
 		return
+	# --- G1 play (begin): an objective due this year: its warning replaces this confirm
+	if g1_gate.is_valid() and bool(g1_gate.call()):
+		return
+	# --- G1 play (end)
 	var text := str(_end.get_meta("ask", "The year ends here in Rome. Its events play where they happen; then you are back where you stand."))
 	var shade := ColorRect.new()
 	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)

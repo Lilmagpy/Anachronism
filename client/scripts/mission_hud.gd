@@ -20,6 +20,7 @@ extends CanvasLayer
 signal go_there(where: Dictionary)        ## Go there: main.gd moves the camera, crossing map and city
 signal outcome_acknowledged(outcome: Dictionary)   ## the act result card's button (the engine's ack_outcome)
 signal title_requested                    ## the end-of-game card's "Back to the title"
+signal decide_requested                   ## the waiting chapter's Decide: main.gd opens the chapter card
 
 const FIXTURE := "res://data/fixtures/campaign_509_hand.json"
 const WIDTH := 360.0
@@ -38,6 +39,14 @@ var covered: Callable         ## main.gd: func() -> bool, true while the tracker
 var audio: GameAudio
 var place := "map"            ## "map" or "city": where the tracker sits
 var quiet := false            ## screenshots: no act intro by itself
+var top_limit := 0.0          ## main.gd: in the city, the tracker stays below this (the "Rome this year" list)
+var bottom_limit := 0.0       ## main.gd: on the map, the tracker stays above this (the speech card's room)
+var _others_scroll: ScrollContainer = null
+var _others_rows := 0
+var _compact := false         ## too little room: the tracker drops its explanations (the whys, the hows)
+var _full_height := 0.0       ## the tracker's height before it went compact
+var _fanfares: Array = []     ## objectives done waiting for their fanfare (one at a time)
+var _fanfare_on := false
 var still := false            ## screenshots: cards and popups appear at once, without fading in
 
 var _panel := PanelContainer.new()
@@ -114,7 +123,7 @@ func _process(delta: float) -> void:
 	_time += delta
 	var view := _view()
 	var c: Variant = campaign_of(view)
-	var key := hash([c, place, _folded, _others_open, view.get("year"), get_viewport().get_visible_rect().size])
+	var key := hash([c, place, _folded, _others_open, _compact, view.get("year"), view.get("chronicle"), get_viewport().get_visible_rect().size])
 	if key != _key:
 		_key = key
 		if c is Dictionary:
@@ -125,6 +134,11 @@ func _process(delta: float) -> void:
 	_popups.visible = not hide or place == "city"
 	if _placed != place:
 		_place_panel()
+	_fit_others()
+	_fit_compact()
+	if place == "city":   # bottom left: the foot stays put whatever the tracker's height
+		_panel.offset_bottom = -16.0
+		_panel.offset_top = -16.0 - _panel.get_combined_minimum_size().y
 	if _danger:
 		var s := (sin(_time * 5.0) + 1.0) / 2.0
 		for row in _liberty_rows:
@@ -194,24 +208,27 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 	years.mouse_filter = Control.MOUSE_FILTER_STOP
 	head.add_child(years)
 	_body.add_child(head)
-	var title := Button.new()
-	title.flat = true
-	title.focus_mode = Control.FOCUS_NONE
-	title.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	title.text = "%s  %s" % [str(act.get("title", "")), "▸" if _folded else "▾"]
-	title.add_theme_font_override("font", UiStyle.font("title", 900))
-	title.add_theme_font_size_override("font_size", 19)
-	title.add_theme_color_override("font_color", UiStyle.RED)
-	title.add_theme_color_override("font_hover_color", UiStyle.RED.lightened(0.2))
-	title.add_theme_color_override("font_pressed_color", UiStyle.RED)
-	for state in ["normal", "hover", "pressed", "focus"]:
-		var flat := StyleBoxEmpty.new()
-		title.add_theme_stylebox_override(state, flat)
-	title.clip_text = true
-	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	title.tooltip_text = "Your mission in Act %s. Press to fold or unfold the objectives." % roman(int(act.get("n", 1)))
-	title.pressed.connect(func() -> void: _folded = not _folded)
-	_body.add_child(title)
+	# the act's title wraps rather than being cut; the small arrow beside it folds the tracker
+	var title_row := HBoxContainer.new()
+	title_row.add_theme_constant_override("separation", 4)
+	var title := UiStyle.label(str(act.get("title", "")), 19, UiStyle.RED, "title", 900)
+	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	title.custom_minimum_size.x = WIDTH - 70.0
+	title.tooltip_text = "Your mission in Act %s." % roman(int(act.get("n", 1)))
+	title.mouse_filter = Control.MOUSE_FILTER_STOP
+	title_row.add_child(title)
+	var fold_all := Button.new()
+	fold_all.flat = true
+	fold_all.focus_mode = Control.FOCUS_NONE
+	fold_all.text = "▸" if _folded else "▾"
+	fold_all.add_theme_font_size_override("font_size", 18)
+	fold_all.add_theme_color_override("font_color", UiStyle.RED)
+	fold_all.tooltip_text = "Fold or unfold the objectives"
+	fold_all.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	fold_all.pressed.connect(func() -> void: _folded = not _folded)
+	title_row.add_child(fold_all)
+	_body.add_child(title_row)
 	_body.add_child(_glory_row(c.get("glory", {})))
 	var liberty := _liberty_row(c.get("liberty", {}))
 	_body.add_child(liberty)
@@ -227,7 +244,13 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 			if str(o.get("state", "")) == "open":
 				current = o
 				break
-	if not current.is_empty():
+	var chronicle: Variant = view.get("chronicle")
+	var chapter: Variant = chronicle.get("chapter") if chronicle is Dictionary else null
+	if chapter is Dictionary:   # a decision of history waits: it is NOW, the objective comes next
+		_body.add_child(_decision_box(chapter))
+		if not current.is_empty():
+			_body.add_child(_next_row(current))
+	elif not current.is_empty():
 		_body.add_child(_current_box(current, year))
 	var others: Array = objectives.filter(func(o): return o != current)
 	if others.is_empty():
@@ -253,8 +276,135 @@ func _rebuild(c: Dictionary, view: Dictionary) -> void:
 		for o in others:
 			rows.add_child(_other_row(o, year))
 		scroll.add_child(rows)
+		_others_rows = others.size()
 		scroll.custom_minimum_size.y = minf(others.size() * 30.0, 190.0 if place == "map" else 150.0)
 		_body.add_child(scroll)
+		_others_scroll = scroll
+	else:
+		_others_scroll = null
+
+
+## Keep the tracker clear of the cards round it: the unfolded list shrinks (it scrolls) until the
+## tracker fits between the limits main.gd gives (the speech card below it on the map, the "Rome
+## this year" list above it in the city).
+func _fit_others() -> void:
+	if _others_scroll == null or not is_instance_valid(_others_scroll) or not _panel.visible:
+		return
+	var view_h := get_viewport().get_visible_rect().size.y
+	var want := minf(_others_rows * 30.0, 190.0 if place == "map" else 150.0)
+	var rest := _panel.size.y - _others_scroll.size.y   # the tracker without the list
+	var room: float
+	if place == "map":
+		room = (bottom_limit if bottom_limit > 0.0 else view_h - 8.0) - MAP_TOP - rest
+	else:
+		room = (view_h - 16.0) - maxf(top_limit, 8.0) - rest
+	var height := clampf(minf(want, room), 30.0, want)
+	if absf(height - _others_scroll.custom_minimum_size.y) > 0.5:
+		_others_scroll.custom_minimum_size.y = height
+		if place == "map":
+			_panel.reset_size()
+
+
+## The room the tracker has: under the map's top bar down to the speech card's room, or in the
+## city between the "Rome this year" list and the screen's foot.
+func _room() -> float:
+	var view_h := get_viewport().get_visible_rect().size.y
+	if place == "map":
+		return (bottom_limit if bottom_limit > 0.0 else view_h - 8.0) - MAP_TOP
+	return (view_h - 16.0) - maxf(top_limit, 8.0)
+
+
+## When even a short list does not fit, the tracker drops its explanations (they stay in the
+## hover texts); with room again, it shows them again.
+func _fit_compact() -> void:
+	if not _panel.visible:
+		return
+	var room := _room()
+	if not _compact and _panel.size.y > room + 1.0:
+		_full_height = _panel.size.y
+		_compact = true
+	elif _compact and _others_open and _panel.size.y > room + 1.0:
+		_others_open = false   # still too tall: the list folds back to its one line
+	elif _compact and _full_height > 0.0 and _full_height <= room:
+		_compact = false
+
+
+## A chapter of history waiting for the player's answer: what, the situation in a line, Decide.
+func _decision_box(chapter: Dictionary) -> Control:
+	var box := PanelContainer.new()
+	var style := UiStyle.panel(Color(0.99, 0.93, 0.80), UiStyle.RED, 10)
+	style.set_content_margin_all(10)
+	style.shadow_size = 0
+	style.set_border_width_all(2)
+	box.add_theme_stylebox_override("panel", style)
+	var col := VBoxContainer.new()
+	col.add_theme_constant_override("separation", 3)
+	box.add_child(col)
+	var top := HBoxContainer.new()
+	var tag := UiStyle.label("NOW · A DECISION OF HISTORY", 12, UiStyle.RED, "body", 900)
+	tag.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(tag)
+	top.add_child(UiStyle.label(str(chapter.get("year", "")), 12, UiStyle.INK_SOFT, "body", 900))
+	col.add_child(top)
+	var title := UiStyle.wrapped(str(chapter.get("title", "")), 18, UiStyle.INK, WIDTH - 44.0)
+	title.add_theme_font_override("font", UiStyle.font("body", 900))
+	col.add_child(title)
+	var story: Variant = chapter.get("story", [])
+	var first := str(story[0]) if story is Array and not (story as Array).is_empty() else ""
+	var stop := first.find(". ")
+	if stop > 0:
+		first = first.substr(0, stop + 1)
+	if first.length() > 150:
+		first = first.substr(0, 147).strip_edges() + "…"
+	if first != "" and not _compact:
+		col.add_child(UiStyle.wrapped(first, 14, UiStyle.INK_SOFT, WIDTH - 44.0))
+	box.tooltip_text = first
+	var foot := HBoxContainer.new()
+	var note := UiStyle.label("The year waits for your answer", 13, UiStyle.RED.darkened(0.1), "body", 800)
+	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	note.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	foot.add_child(note)
+	var decide := _slim_button("Decide ▸", 16)
+	decide.tooltip_text = "Open the chapter and choose what Rome does"
+	decide.pressed.connect(func() -> void: decide_requested.emit())
+	foot.add_child(decide)
+	col.add_child(foot)
+	return box
+
+
+## The current objective in one line, under a waiting decision.
+func _next_row(o: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	var tag := UiStyle.label("NEXT", 12, UiStyle.GOLD_DARK, "body", 900)
+	tag.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	row.add_child(tag)
+	var text := UiStyle.label(str(o.get("text", "")), 15, UiStyle.INK, "body", 800)
+	text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	text.clip_text = true
+	text.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	text.custom_minimum_size.x = 120
+	text.tooltip_text = str(o.get("how", ""))
+	text.mouse_filter = Control.MOUSE_FILTER_STOP
+	row.add_child(text)
+	var go := _go_button(o, 13)
+	if go != null:
+		row.add_child(go)
+	return row
+
+
+func _slim_button(text: String, size: int) -> Button:
+	var b := UiStyle.big_button(text, size)
+	b.custom_minimum_size.y = 36 if size >= 16 else 28
+	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
+		var slim := UiStyle.button_box(state)
+		slim.content_margin_left = 12
+		slim.content_margin_right = 12
+		slim.content_margin_top = 3 if state != "pressed" else 5
+		slim.content_margin_bottom = 3
+		slim.border_width_bottom = 4 if state != "pressed" else 2
+		b.add_theme_stylebox_override(state, slim)
+	return b
 
 
 ## Glory, the score: a bar against history's par, the value, and the last change and why.
@@ -297,7 +447,7 @@ func _why_tip(block: Dictionary) -> String:
 ## The row, and under it the last change's first reason ("+40 Porsenna turned back from Rome").
 func _with_why(row: Control, block: Dictionary, _name: String) -> Control:
 	var whys: Array = block.get("why", [])
-	if int(block.get("change", 0)) == 0 or whys.is_empty():
+	if int(block.get("change", 0)) == 0 or whys.is_empty() or _compact:
 		return row
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
@@ -365,7 +515,7 @@ func _current_box(o: Dictionary, year: int) -> Control:
 	var text := UiStyle.wrapped(str(o.get("text", "")), 18, UiStyle.INK, WIDTH - 44.0)
 	text.add_theme_font_override("font", UiStyle.font("body", 900))
 	col.add_child(text)
-	if str(o.get("how", "")) != "":
+	if str(o.get("how", "")) != "" and not _compact:
 		col.add_child(UiStyle.wrapped(str(o["how"]), 14, UiStyle.INK_SOFT, WIDTH - 44.0))
 	if o.get("progress") != null and str(o.get("progress")) != "":
 		col.add_child(UiStyle.wrapped("▸ " + str(o["progress"]), 13, UiStyle.INK, WIDTH - 44.0))
@@ -388,22 +538,14 @@ func _go_button(o: Dictionary, size: int) -> Button:
 	if not (where is Dictionary) or str(o.get("state", "open")) != "open":
 		return null
 	var kind := str(where.get("kind", ""))
-	var words := {"place": "Go there ▸", "province": "Go there ▸", "end_year": "End the year ▸"}
+	var words := {"place": "Go there ▸", "province": "Go there ▸", "end_year": "End the year ▸", "panel": "Open it ▸"}
 	if not words.has(kind):
 		return null
-	var b := UiStyle.big_button(words[kind], size)
-	b.custom_minimum_size.y = 36 if size >= 16 else 28
-	for state in ["normal", "hover", "pressed", "disabled", "focus"]:
-		var slim := UiStyle.button_box(state)
-		slim.content_margin_left = 12
-		slim.content_margin_right = 12
-		slim.content_margin_top = 3 if state != "pressed" else 5
-		slim.content_margin_bottom = 3
-		slim.border_width_bottom = 4 if state != "pressed" else 2
-		b.add_theme_stylebox_override(state, slim)
+	var b := _slim_button(words[kind], size)
 	b.tooltip_text = {"place": "Fly to the place in Rome (entering the city from the map if need be)",
 		"province": "Fly to the province on the map (leaving the city if need be)",
-		"end_year": "End the year (Enter)"}[kind]
+		"end_year": "End the year (Enter)",
+		"panel": "Open Rome's council on the map, where you whisper ideas"}[kind]
 	var target: Dictionary = where
 	b.pressed.connect(func() -> void: go_there.emit(target))
 	return b
@@ -549,12 +691,21 @@ func show_popups(popups: Array) -> void:
 
 ## "Objective complete": a small card at the top that goes by itself.
 func show_fanfare(o: Dictionary) -> void:
+	if _fanfare_on:   # one at a time: the next waits for this one to go
+		if not still:
+			_fanfares.append(o)
+		return
+	_fanfare_on = true
 	if audio != null:
 		audio.play("victory")
 	var holder := CenterContainer.new()
 	holder.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP)
 	holder.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	holder.offset_top = 150
+	holder.offset_top = 250
+	holder.tree_exited.connect(func() -> void:
+		_fanfare_on = false
+		if not _fanfares.is_empty() and is_inside_tree():
+			show_fanfare.call_deferred(_fanfares.pop_front()))
 	holder.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_card_root.add_child(holder)
 	var card := PanelContainer.new()

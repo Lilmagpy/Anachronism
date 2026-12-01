@@ -25,6 +25,18 @@ var top_reserve := 0.0          ## the bottom of the mission tracker (main.gd): 
 var _liberty_chip: Control = null   ## pulses red while the Republic is in danger
 var _liberty_danger := false
 var _pulse := 0.0
+## Progressive disclosure: in a fresh Act I campaign, Rome's council (the side panel, Cities and
+## Notebook) starts folded to a slim tab until the first-steps objectives are done.
+var council_gate := false       ## main.gd: true for a campaign begun at Act I in this session
+var _council_folded := false
+var _council_opened := false    ## the player opened it from the tab (it stays open)
+var _council_hinted := false
+var _side_panel: Control = null
+var _develop_button: Control = null
+var _chronicle_panel: Control = null
+var _council_tab: Button = null
+var _council_hint: Control = null
+var _auto_folded := {}          ## chapters folded into the mission tracker (a campaign's one voice)
 # --- G1 play (end)
 
 const GOLD := Color(0.62, 0.20, 0.12)     ## headings: deep red on cream (UiStyle, D-059)
@@ -173,6 +185,15 @@ func show_view(new_view: Dictionary) -> void:
 	if _story.get_parent() == null:
 		_root.add_child(_story)   # above everything else
 	_story.show_chronicle(view.get("chronicle"))
+	# --- G1 play (begin): in a campaign a new chapter waits in the mission tracker (its Decide
+	# opens it), not as a card over the map nor as a banner
+	var waiting_block: Variant = view.get("chronicle")
+	if MissionHud.campaign_of(view) is Dictionary and waiting_block is Dictionary and waiting_block.get("chapter") is Dictionary:
+		var chapter_id := str(waiting_block["chapter"]["id"])
+		if not _auto_folded.has(chapter_id):
+			_auto_folded[chapter_id] = true
+			_story.call("_fold", chapter_id)
+	# --- G1 play (end)
 	if notebook.get_parent() == null:
 		_screens.add_child(cities)
 		_screens.add_child(notebook)
@@ -334,6 +355,8 @@ func speak(voices: Array, replace := false) -> void:
 		if _speech != null:
 			_speech.queue_free()
 			_speech = null
+	if _first_steps_open():   # G1 play: the act intro and the mission tracker speak until the first steps are done
+		return
 	_speech_queue.append_array(voices)
 	if _speech == null and not _speech_queue.is_empty():
 		_show_next_voice()
@@ -344,7 +367,7 @@ func _show_next_voice() -> void:
 		_speech.queue_free()
 		_speech = null
 	_card.visible = _speech_queue.is_empty()
-	_chronicle.get_parent().visible = _speech_queue.is_empty() and int(view.get("turn", 1)) > 1
+	_chronicle.get_parent().visible = _speech_queue.is_empty() and int(view.get("turn", 1)) > 1 and not _council_folded   # G1 play
 	if _speech_queue.is_empty():
 		return
 	var voice: Dictionary = _speech_queue.pop_front()
@@ -899,6 +922,7 @@ func _build_side_panel() -> void:
 	column.add_child(scroll)
 	panel.add_child(column)
 	_root.add_child(panel)
+	_side_panel = panel   # G1 play: folded to a tab in Act I's first steps
 
 
 func _fill_side() -> void:
@@ -1059,6 +1083,11 @@ func _process(delta: float) -> void:
 		_pulse += delta
 		var s := (sin(_pulse * 5.0) + 1.0) / 2.0
 		_liberty_chip.modulate = Color(1.0, 0.55 + 0.45 * s, 0.55 + 0.45 * s)
+	if not _replaying and not view.is_empty():
+		var fold := _council_should_fold()
+		if fold != _council_folded:
+			_set_council(fold)
+		_hide_chapter_banner()
 	# --- G1 play (end)
 	if _dev.visible:
 		var lines := ["DEVELOPER (F3)", "fps %d" % Engine.get_frames_per_second()]
@@ -2397,6 +2426,7 @@ func _build_chronicle() -> void:
 	_chronicle.add_theme_constant_override("separation", 2)
 	panel.add_child(_chronicle)
 	panel.name = "Chronicle"
+	_chronicle_panel = panel   # G1 play: folded with the council in Act I's first steps
 	_root.add_child(panel)
 
 
@@ -2405,7 +2435,7 @@ func _fill_chronicle() -> void:
 	var events: Array = view["events"]
 	var city: Variant = view.get("city")   # F1 client: the city's year, even on the first turn
 	var city_events: Array = city.get("events", []) if city != null else []
-	_chronicle.get_parent().visible = (int(view["turn"]) > 1 or not city_events.is_empty()) and _speech == null
+	_chronicle.get_parent().visible = (int(view["turn"]) > 1 or not city_events.is_empty()) and _speech == null and not _council_folded   # G1 play
 	var head := HBoxContainer.new()
 	head.add_theme_constant_override("separation", 8)
 	var title := _label("The last %d years" % int(view["years_per_turn"]) if int(view["turn"]) > 1 else year_text(int(view["year"])), 14, GOLD)
@@ -2984,11 +3014,123 @@ func _build_notebook() -> void:
 	develop.tooltip_text = "Your cities: what each makes, its building plots, and what to build next (C)"
 	develop.pressed.connect(func(): open_cities())
 	_root.add_child(develop)
+	_develop_button = develop   # G1 play
 	cities.build_requested.connect(func(province: String, building: String):
 		action_requested.emit({"kind": "build", "province": province, "building": building}))
 	cities.show_requested.connect(func(province: String): city_requested.emit(province))
 	cities.unqueue_requested.connect(func(province: String, building: String):
 		action_requested.emit({"kind": "unqueue", "province": province, "building": building}))
+
+
+# --- G1 play (begin): the campaign's one voice ------------------------------------------------
+
+## A campaign whose first-steps (tutorial) objectives are not all done yet.
+func _first_steps_open(panel_too := true) -> bool:
+	var c: Variant = MissionHud.campaign_of(view)
+	if not (c is Dictionary):
+		return false
+	for o in c.get("objectives", []):
+		if str(o.get("kind", "")) != "tutorial" or str(o.get("state", "")) != "open":
+			continue
+		if not panel_too and o.get("where") is Dictionary and str(o["where"].get("kind", "")) == "panel":
+			continue   # "Whisper your first idea" is done in the council itself
+		return true
+	return false
+
+
+func _council_should_fold() -> bool:
+	return council_gate and not _council_opened and _first_steps_open(false)
+
+
+## Fold Rome's council (the side panel, Cities and Notebook) to a slim tab, or unfold it; the
+## first time it unfolds by itself, a hint says what it is for.
+func _set_council(folded: bool) -> void:
+	var was := _council_folded
+	_council_folded = folded
+	for part in [_side_panel, _develop_button, _notebook_button, _chronicle_panel]:
+		if part != null and is_instance_valid(part):
+			(part as Control).visible = not folded
+	if _council_tab == null:
+		_council_tab = UiStyle.big_button("◂  ROME'S COUNCIL", 16, Color(0.98, 0.86, 0.45))
+		_council_tab.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+		_council_tab.offset_left = -236
+		_council_tab.offset_right = -8
+		_council_tab.offset_top = 92
+		_council_tab.offset_bottom = 140
+		_council_tab.tooltip_text = "Rome's council: whisper ideas, follow your projects, the world and the Senate, your cities and your notebook from the future"
+		_council_tab.pressed.connect(func(): open_council())
+		_root.add_child(_council_tab)
+	_council_tab.visible = folded
+	if was and not folded and not _council_opened and not _council_hinted:
+		_council_hinted = true
+		_show_council_hint()
+
+
+## Open Rome's council (the tab, or Go there on a "panel" objective) at a tab; the idea box takes
+## the keys when it is the Ideas tab.
+func open_council(panel := "ideas", focus := false) -> void:
+	_council_opened = true
+	if _council_folded:
+		_set_council(false)
+	if panel in ["ideas", "projects", "world", "senate"] and panel != tab:
+		set_tab(panel)
+	if focus and panel == "ideas":
+		_idea_input.grab_focus.call_deferred()
+
+
+func _show_council_hint() -> void:
+	var card := PanelContainer.new()
+	var style := UiStyle.panel(Color(0.13, 0.09, 0.06, 0.95), UiStyle.GOLD, 10)
+	style.set_content_margin_all(10)
+	style.content_margin_left = 16
+	style.content_margin_right = 16
+	card.add_theme_stylebox_override("panel", style)
+	card.set_anchors_preset(Control.PRESET_TOP_RIGHT)
+	card.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	card.offset_right = -452
+	card.offset_left = -452
+	card.offset_top = 156   # beside the idea box
+	card.mouse_filter = Control.MOUSE_FILTER_STOP
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	var words := VBoxContainer.new()
+	words.add_theme_constant_override("separation", 0)
+	words.add_child(UiStyle.label("YOUR COUNCIL", 13, UiStyle.GOLD, "body", 900))
+	words.add_child(UiStyle.label("Whisper ideas ahead of their time here", 19, UiStyle.CREAM, "body", 800))
+	row.add_child(words)
+	row.add_child(UiStyle.label("▶", 26, UiStyle.GOLD, "body", 900))
+	card.add_child(row)
+	_root.add_child(card)
+	_council_hint = card
+	card.gui_input.connect(func(event: InputEvent) -> void:
+		if event is InputEventMouseButton and event.pressed:
+			card.queue_free())
+	var tween := card.create_tween()
+	tween.tween_interval(9.0)
+	tween.tween_property(card, "modulate:a", 0.0, 0.8)
+	tween.tween_callback(card.queue_free)
+
+
+## In a campaign the folded chapter's banner gives way to the tracker's NOW item.
+func _hide_chapter_banner() -> void:
+	if not _story.visible or not (MissionHud.campaign_of(view) is Dictionary):
+		return
+	var block: Variant = view.get("chronicle")
+	if not (block is Dictionary) or not (block.get("chapter") is Dictionary):
+		return
+	if str(_story.get("_folded")) != str(block["chapter"]["id"]):
+		return
+	var result: Variant = block.get("result")
+	if result is Dictionary and str(_story.call("_key", result)) != str(_story.get("_shown_result")):
+		return   # the last choice's aftermath is showing
+	_story.visible = false
+
+
+## The tracker's Decide: the waiting chapter's card.
+func open_chapter() -> void:
+	_story.set("_folded", "")
+	_story.call("_redraw")
+# --- G1 play (end) ----------------------------------------------------------------------------
 
 
 func _build_end_turn() -> void:

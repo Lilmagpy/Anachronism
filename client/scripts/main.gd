@@ -15,7 +15,7 @@
 ## G1 play (D-307), the campaign: `--campaign[=actN]` starts the campaign at once (default act1);
 ## `--screen=acts` shows the Acts picker (`--unlocked=act1,act2` overrides the unlocked acts);
 ## `--campaign-fixture[=later]` draws client/data/fixtures/campaign_509_hand.json instead of the
-## view's campaign; `--mission=intro|popup|fanfare|act_won|act_lost|won|lost|warn` shows that card
+## view's campaign; `--mission=intro|popup|fanfare|act_won|act_lost|won|lost|warn|steps_done|due` shows that card
 ## or popup, `--objectives` unfolds the other objectives, `--go=N` presses Go there on the Nth
 ## objective (0 = the current one) (all for screenshots).
 extends Node3D
@@ -55,6 +55,7 @@ var mission: MissionHud       ## the mission tracker and the campaign's cards (m
 var _g1_here := ""            ## the place in Rome the player is at (its card or its inside)
 var _g1_visited := {}         ## "turn|monument" already reported to the engine as a visit
 var _g1_warned := -1          ## the turn whose End year warning was already shown
+var _g1_fresh_act1 := false   ## a campaign begun at Act I in this session: Rome's council starts folded
 # --- G1 play (end)
 
 
@@ -292,11 +293,13 @@ func _build_hud() -> void:
 	add_child(mission)
 	mission.go_there.connect(_go_there)
 	mission.outcome_acknowledged.connect(_g1_ack_outcome)
+	mission.decide_requested.connect(_g1_decide)
 	mission.title_requested.connect(func():
 		bridge.stop()
 		get_tree().reload_current_scene())
 	# --- G1 play (end)
 	hud = GameHud.new()
+	hud.council_gate = _g1_fresh_act1   # G1 play: Act I's first steps keep the council folded
 	add_child(hud)
 	game_menu = GameMenu.new()
 	game_menu.bridge = bridge
@@ -612,11 +615,7 @@ func _wire_urbs() -> void:
 	urbs.act_hook = _urbs_act
 	urbs.end_year_hook = _urbs_end_year
 	urbs.idea_hook = _urbs_idea
-	# --- G1 play (begin): End year in Rome warns first when an objective's deadline is this year
-	if urbs.hud.end_year_confirmed.is_connected(urbs.end_year):
-		urbs.hud.end_year_confirmed.disconnect(urbs.end_year)
-	urbs.hud.end_year_confirmed.connect(_g1_urbs_end_year)
-	# --- G1 play (end)
+	urbs.hud.g1_gate = _g1_city_gate   # G1 play: a deadline warning replaces the city's End year confirm
 
 
 ## An action pressed at a place in Rome: the engine's `act`, as the map's panels send it.
@@ -875,6 +874,10 @@ func _process(delta: float) -> void:
 	# arriving at an objective's place in Rome tells the engine (the recorded `visit` action)
 	if mission != null:
 		mission.place = "city" if _in_urbs else "map"
+		var view_h := get_viewport().get_visible_rect().size.y
+		mission.bottom_limit = view_h - 268.0   # the advisors' speech card's room, bottom left
+		var list: Variant = urbs.hud.get("_list") if _in_urbs and urbs != null else null
+		mission.top_limit = ((list as Control).get_global_rect().end.y + 10.0) if list is Control and (list as Control).visible else 66.0
 		if hud != null and absf(hud.top_reserve - mission.tracker_bottom()) > 0.5:
 			hud.top_reserve = mission.tracker_bottom()
 			hud.call("_fit_card")   # the province card stays under the tracker
@@ -1189,6 +1192,7 @@ func _g1_unlocked() -> Array:
 ## New campaign (act1) or an unlocked act: the engine's new_game with {"campaign": true, "act"}.
 func _start_campaign(act_id: String) -> void:
 	var scenario := "rome_509"
+	_g1_fresh_act1 = act_id == "act1"
 	for act in _g1_acts():
 		if str(act.get("id", "")) == act_id and act.has("scenario"):
 			scenario = str(act["scenario"])
@@ -1215,6 +1219,11 @@ func _go_there(where: Dictionary) -> void:
 		if _in_urbs:
 			await _leave_urbs()
 		_g1_fly_to_province(str(where.get("province_id", "")))
+	elif kind == "panel":   # Rome's council on the map, at that tab (the idea box takes the keys)
+		if _in_urbs:
+			await _leave_urbs()
+		if hud != null:
+			hud.open_council(str(where.get("panel", "ideas")), true)
 
 
 # --- G1 play: STUB for the city agent's urbs.focus(where) - the integrator replaces this block --
@@ -1296,14 +1305,23 @@ func _g1_end_turn() -> void:
 	mission.warn_end_year(due, _on_end_turn)
 
 
-## End year in Rome (after the city's own confirm): the same warning first.
-func _g1_urbs_end_year() -> void:
+## End year in Rome: when an objective is due this year, the deadline warning takes the place of
+## the city's own End year confirm (urbs_hud.gd asks this first; true means it was handled).
+func _g1_city_gate() -> bool:
 	var due: Array = mission.due_objectives() if mission != null else []
 	if due.is_empty() or _g1_warned == int(view.get("turn", 0)):
-		urbs.end_year()
-		return
+		return false
 	_g1_warned = int(view.get("turn", 0))
 	mission.warn_end_year(due, urbs.end_year)
+	return true
+
+
+## The tracker's Decide on a waiting chapter: its card, on the map.
+func _g1_decide() -> void:
+	if _in_urbs:
+		await _leave_urbs()
+	if hud != null:
+		hud.open_chapter()
 
 
 ## The act result card's button: the engine's ack_outcome moves on to the next act.
@@ -1341,6 +1359,17 @@ func _g1_demo(kind: String) -> void:
 		MissionHud.load_fixture("campaign")
 		MissionHud.fixture = null
 	var demo: Dictionary = MissionHud.fixture_file.get("demo", {})
+	if kind == "steps_done":   # the first steps done (but the idea): Rome's council unfolds with its hint
+		for i in 3:
+			await get_tree().process_frame
+		for o in c.get("objectives", []):
+			if str(o.get("kind", "")) == "tutorial" and not (o.get("where") is Dictionary and str(o["where"].get("kind", "")) == "panel"):
+				o["state"] = "done"
+		for o in c.get("objectives", []):
+			if str(o.get("state", "")) == "open":
+				c["current"] = o["id"]
+				break
+		return
 	match kind:
 		"intro":
 			mission.show_intro(c)
@@ -1350,6 +1379,11 @@ func _g1_demo(kind: String) -> void:
 			mission.show_fanfare(c["objectives"][0])
 		"act_won", "act_lost", "won", "lost":
 			mission.show_outcome(demo[kind], c)
+		"due":   # the current main objective's deadline is this year (the End year warning, map or city)
+			for o in c.get("objectives", []):
+				if str(o.get("kind", "")) == "main" and str(o.get("state", "")) == "open":
+					o["deadline"] = int(view.get("year", 0))
+					break
 		"warn":
 			var due := mission.due_objectives()
 			if due.is_empty():

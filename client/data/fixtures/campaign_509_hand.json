@@ -1,5 +1,5 @@
 {
- "_about": "G1 play: a HAND-WRITTEN fixture of view[\"campaign\"] (docs/plans/briefs/g1_purpose.md, 'The engine contract'), for building and photographing the mission tracker before the engine half (engine/goals.py, tools/campaign_view.py) lands. The engine agent writes the real campaign_509.json from a run; this file is only for the client's --campaign-fixture flag. `campaign` is Act I at its first year; `later` is the same act some years on (tutorials done, a bonus failed, a dictator named); `demo` holds the outcomes and popups the --mission=... screenshot flags show. `where: {kind: end_year}` is a client suggestion for the 'End the year' tutorial (the Go there button ends the year); null means no button. History: Livy 2.1-2.21 (Porsenna 508-506, Lake Regillus 499/496, the first dictator 501), 2.32-33 (first secession 494, tribunes), 3.34-37 (the Twelve Tables 451-449), 5.19-22 (Veii 396).",
+ "_about": "G1 play: a HAND-WRITTEN fixture of view[\"campaign\"] (docs/plans/briefs/g1_purpose.md, 'The engine contract'), for building and photographing the mission tracker before the engine half (engine/goals.py, tools/campaign_view.py) lands. The engine agent writes the real campaign_509.json from a run; this file is only for the client's --campaign-fixture flag. `campaign` is Act I at its first year; `later` is the same act some years on (tutorials done, a bonus failed, a dictator named); `demo` holds the outcomes and popups the --mission=... screenshot flags show. `where: {kind: end_year}` is a client suggestion for the 'End the year' tutorial (the Go there button ends the year); `where: {kind: panel, panel: ideas}` opens Rome's council at the idea box; null means no button. History: Livy 2.1-2.21 (Porsenna 508-506, Lake Regillus 499/496, the first dictator 501), 2.32-33 (first secession 494, tribunes), 3.34-37 (the Twelve Tables 451-449), 5.19-22 (Veii 396).",
  "campaign": {
   "mode": "campaign",
   "act": {"id": "act1", "n": 1, "of": 6, "title": "The Republic Is Born",
@@ -23,6 +23,10 @@
     "text": "End the year", "how": "Press End year (Enter): the year passes and new consuls are elected.",
     "deadline": null, "progress": null, "reward": {"glory": 5},
     "where": {"kind": "end_year"}},
+   {"id": "a1_tutorial_idea", "kind": "tutorial", "state": "open",
+    "text": "Whisper your first idea", "how": "Open Rome's council and type an idea ahead of its time: \"a water mill\", \"roads paved with stone\".",
+    "deadline": null, "progress": null, "reward": {"glory": 5},
+    "where": {"kind": "panel", "panel": "ideas"}},
    {"id": "a1_porsenna", "kind": "main", "state": "open",
     "text": "Hold Rome against Lars Porsenna", "how": "Keep an army in Rome and fortify it; Porsenna comes from Clusium in the north.",
     "deadline": -504, "progress": null, "reward": {"glory": 40, "liberty": 5},
@@ -65,6 +69,7 @@
    {"id": "a1_tutorial_curia", "kind": "tutorial", "state": "done", "text": "Go to the Senate house", "how": "", "deadline": null, "progress": null, "reward": {"glory": 5}, "where": {"kind": "place", "monument_id": "curia_hostilia"}},
    {"id": "a1_tutorial_senate", "kind": "tutorial", "state": "done", "text": "Put a matter to the Senate", "how": "", "deadline": null, "progress": null, "reward": {"glory": 5}, "where": {"kind": "place", "monument_id": "curia_hostilia"}},
    {"id": "a1_tutorial_end_year", "kind": "tutorial", "state": "done", "text": "End the year", "how": "", "deadline": null, "progress": null, "reward": {"glory": 5}, "where": {"kind": "end_year"}},
+   {"id": "a1_tutorial_idea", "kind": "tutorial", "state": "done", "text": "Whisper your first idea", "how": "", "deadline": null, "progress": null, "reward": {"glory": 5}, "where": {"kind": "panel", "panel": "ideas"}},
    {"id": "a1_porsenna", "kind": "main", "state": "done", "text": "Hold Rome against Lars Porsenna", "how": "", "deadline": -504, "progress": null, "reward": {"glory": 40, "liberty": 5}, "where": {"kind": "province", "province_id": "it_roma"}},
    {"id": "a1_regillus", "kind": "main", "state": "open",
     "text": "Beat the Latins at Lake Regillus", "how": "Raise a large army and march it into Latium.",
